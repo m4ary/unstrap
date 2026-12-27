@@ -1,4 +1,5 @@
-# Pull requests and pushes to main: the tests, lint and the German-locale tests as three jobs at once, and a debug APK.
+# Pull requests and pushes to main: the tests, lint and the German-locale tests as three jobs at once, and a debug APK,
+# plus the protocol module built and tested for iPhone on a Mac.
 # Other branches are checked by their pull requests, so a branch with a PR open doesn't run everything twice.
 # A tag like v1.2.3: the same checks, then the signed release APK, published as a GitHub release.
 name: Android
@@ -22,7 +23,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Test
-        run: ./gradlew :protocol:test :app:testDebugUnitTest
+        run: ./gradlew :protocol:jvmTest :app:testDebugUnitTest
 
       # The screenshot tests against the pictures stored in app/src/test/screenshots (a UI change must record new ones:
       # ./gradlew :app:recordRoborazziDebug). Only the screenshot classes run, not the whole suite again.
@@ -62,7 +63,7 @@ jobs:
       # detekt checks the debug build only: release differs by four stub files in app/src/release, and checking it too
       # compiled the whole app a second time, about 5 of this step's 7 minutes.
       - name: Lint and static analysis
-        run: ./gradlew :app:lintDebug :app:detektDebug :protocol:detektMain
+        run: ./gradlew :app:lintDebug :app:detektDebug :protocol:detektMainJvm
 
       # Only when lint ran: a missing report would hide a failure before it.
       - uses: github/codeql-action/upload-sarif@v4
@@ -85,6 +86,23 @@ jobs:
         with:
           name: test-reports-de
           path: app/build/reports/tests/
+
+  # The protocol module is Kotlin Multiplatform: the same code and tests run on an iPhone simulator. iOS builds need
+  # Xcode, so only a Mac runner can do this. detekt for the iPhone-only files runs here for the same reason.
+  ios-protocol:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+
+      - name: Protocol tests on an iPhone simulator
+        run: ./gradlew :protocol:iosSimulatorArm64Test :protocol:detektIosMainSourceSet
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-reports-ios
+          path: protocol/build/reports/tests/
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

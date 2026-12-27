@@ -1,5 +1,6 @@
 package org.openstrap.app.device
 
+import kotlinx.datetime.toKotlinTimeZone
 import org.openstrap.app.data.DayKey
 import org.openstrap.app.data.Days
 import org.openstrap.app.data.Workouts
@@ -68,6 +69,8 @@ internal class HistoryStore(
     private val zone: ZoneId,
     private val log: (String) -> Unit,
 ) {
+    private val tz = zone.toKotlinTimeZone()
+
     /** The rows one [store] call collects from its records, written together once the loop is done. */
     private class Batch {
         val activity = mutableListOf<ActivityMinute>()
@@ -297,15 +300,15 @@ internal class HistoryStore(
      */
     private suspend fun storeSleep(r: SleepResult) {
         // The strap's day for the result (02 §3.3), stored as its date ([DayKey]). Its times stay moments from r.day.
-        val day = Days.date(r.day(zone), zone)
+        val day = Days.date(r.day(tz), zone)
         var mainWindow: Pair<Long, Long>? = null
         // Every stage the count covers is real; Zepp shows one with an unknown code as light sleep (04 §3.5).
         val main = r.mainStages.filter { it.stop >= it.start }
         main.filter { it.rawType !in SleepStageCodes.VALID }.takeIf { it.isNotEmpty() }
             ?.let { log("history: ${it.size} sleep stages with unknown codes ${it.map { s -> s.rawType }.toSet()}, counted as light") }
         if (main.isNotEmpty()) {
-            val start = r.resolveTime(main.first().start, zone)
-            val end = r.resolveTime(r.mainSleepEndFixed.takeIf { it > main.first().start } ?: main.last().stop + 1, zone)
+            val start = r.resolveTime(main.first().start, tz)
+            val end = r.resolveTime(r.mainSleepEndFixed.takeIf { it > main.first().start } ?: main.last().stop + 1, tz)
             if (end <= start || end - start > 20 * 3600) {
                 log("history: implausible sleep window $start..$end, skipped")
             } else {
@@ -338,7 +341,7 @@ internal class HistoryStore(
 
     /** One window per nap: the strap's nap list when it gives one, otherwise runs of back-to-back nap stages. */
     private fun napWindows(r: SleepResult, stages: List<SleepStage>): List<Pair<Long, Long>> {
-        val listed = r.shortSleeps.map { r.resolveTime(it.start, zone) to r.resolveTime(it.stop + 1, zone) }.filter { it.second > it.first }
+        val listed = r.shortSleeps.map { r.resolveTime(it.start, tz) to r.resolveTime(it.stop + 1, tz) }.filter { it.second > it.first }
         if (listed.isNotEmpty()) return listed
         val runs = mutableListOf<Pair<Long, Long>>()
         for (s in stages) {
@@ -351,8 +354,8 @@ internal class HistoryStore(
 
     /** A stage's stop is the last minute it covers (the next stage starts at stop + 1), so the end is a minute later. */
     private fun stage(s: org.openstrap.protocol.history.SleepStage, sessionStart: Long, r: SleepResult) = SleepStage(
-        start = r.resolveTime(s.start, zone),
-        end = r.resolveTime(s.stop + 1, zone),
+        start = r.resolveTime(s.start, tz),
+        end = r.resolveTime(s.stop + 1, tz),
         sessionStart = sessionStart,
         stage = when (s.type) {
             SleepStageType.AWAKE -> SleepStage.AWAKE

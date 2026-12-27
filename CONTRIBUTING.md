@@ -69,7 +69,7 @@ New features start off, or hidden, unless the issue agreed otherwise. Something 
 CI runs these on every pull request. Run them before you push:
 
 ```bash
-./gradlew :protocol:test :app:testDebugUnitTest
+./gradlew :protocol:jvmTest :app:testDebugUnitTest
 ```
 
 ```bash
@@ -77,7 +77,7 @@ CI runs these on every pull request. Run them before you push:
 ```
 
 ```bash
-./gradlew :app:lintDebug :app:detektDebug :protocol:detektMain
+./gradlew :app:lintDebug :app:detektDebug :protocol:detektMainJvm
 ```
 
 ```bash

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toKotlinTimeZone
 import org.openstrap.app.R
 import org.openstrap.app.ble.GattClient
 import org.openstrap.app.ble.StrapUuids
@@ -65,6 +66,7 @@ class HistorySync internal constructor(
     ) : this(session, gatt.asHistoryGatt(), dao, settings.asSyncCursors(), state, log, onAutoDetected)
 
     private val zone = ZoneId.systemDefault()
+    private val tz = zone.toKotlinTimeZone()
     private val useChannel = session.services.has(Endpoints.HISTORY)
     private val control = Channel<GdspMessage>(Channel.UNLIMITED)
     private val data = Channel<ByteArray>(Channel.UNLIMITED)
@@ -208,7 +210,7 @@ class HistorySync internal constructor(
                 catching {
                     var cursor = fromEpoch
                     repeat(DUMP_CHUNKS) {
-                        val chunk = when (val f = client.fetch(code, cursor, zone)) {
+                        val chunk = when (val f = client.fetch(code, cursor, tz)) {
                             is GdspFetch.Chunk -> f
                             is GdspFetch.Failed -> { log("dump $code: ${f.reason}"); return@catching }
                             GdspFetch.Empty -> { log("dump $code: empty"); return@catching }
@@ -332,7 +334,7 @@ class HistorySync internal constructor(
         loop@ while (true) {
             check(gatt.connected.value) { Strings.app.get(R.string.system_sync_link_dropped) }
             if (fastRecharge) { ok = false; break }
-            val chunk = when (val f = client.fetch(spec.code, cursor, zone, previous)) {
+            val chunk = when (val f = client.fetch(spec.code, cursor, tz, previous)) {
                 is GdspFetch.Chunk -> f
                 GdspFetch.Empty -> break@loop
                 is GdspFetch.Failed -> {
@@ -440,7 +442,7 @@ class HistorySync internal constructor(
         var unreadable = 0
         while (true) {
             if (fastRecharge) return false
-            when (val w = client.fetchWorkout(cursor, zone)) {
+            when (val w = client.fetchWorkout(cursor, tz)) {
                 WorkoutFetch.None -> break
                 is WorkoutFetch.Failed -> {
                     log("history workout: ${w.reason}")

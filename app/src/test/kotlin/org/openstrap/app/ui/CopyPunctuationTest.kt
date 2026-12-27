@@ -70,15 +70,16 @@ class CopyPunctuationTest {
 
     /**
      * Literals with an en or em dash that aren't text, by file (from `app/src/main/kotlin/org/openstrap/app`, or
-     * `protocol:` and the path from `protocol/src/main/kotlin/org/openstrap/protocol`) and exact text, each with why.
+     * `protocol:` and the path from `protocol/src/<source set>/kotlin/org/openstrap/protocol`) and exact text, each with why.
      * Empty: every range says "to". Keep it for a dash that is data, never for words.
      */
     private val dashAllowed = emptyMap<Pair<String, String>, String>()
 
     private val dashes = setOf('–', '—')
 
-    /** The protocol module's Kotlin, beside the app module. */
-    private val protocolRoot = File(SourceTree.module.parentFile, "protocol/src/main/kotlin/org/openstrap/protocol")
+    /** The protocol module's Kotlin, beside the app module: the shared code and each phone's own (Kotlin Multiplatform). */
+    private val protocolRoots = listOf("commonMain", "jvmMain", "iosMain")
+        .map { File(SourceTree.module.parentFile, "protocol/src/$it/kotlin/org/openstrap/protocol") }
 
     @Test fun `no string in the app or the protocol joins a range with a dash or uses an em dash`() {
         val found = mutableListOf<String>()
@@ -96,7 +97,7 @@ class CopyPunctuationTest {
             return files.size
         }
         assertTrue("found no source under ${kotlinRoot.absolutePath}", scan(kotlinRoot, "") > 50)
-        assertTrue("found no source under ${protocolRoot.absolutePath}", scan(protocolRoot, "protocol:") > 10)
+        assertTrue("found no source under $protocolRoots", protocolRoots.sumOf { scan(it, "protocol:") } > 10)
         // Every resource the user can read: strings, the widgets' provider XML and the picker previews.
         File(root, "res").walkTopDown().filter { it.isFile && it.extension == "xml" }.sortedBy { it.path }.forEach { f ->
             f.readLines().forEachIndexed { i, line ->
