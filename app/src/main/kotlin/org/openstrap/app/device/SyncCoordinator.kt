@@ -19,6 +19,7 @@ import org.openstrap.app.i18n.Strings
 import org.openstrap.app.data.db.HealthDao
 import org.openstrap.app.data.settings.SettingsStore
 import org.openstrap.protocol.ChannelSession
+import org.openstrap.protocol.helio.HelioStrap
 
 /**
  * History sync, queued as Zepp 10.10.5 does: a connect with the app in front, a user action and the strap's pushes.
@@ -174,8 +175,8 @@ internal class SyncCoordinator(
     @Suppress("ReturnCount")
     private suspend fun runTask(task: SyncTask) {
         val s = link.activeSession
-        val client = link.gatt
-        if (s == null || client == null) return log("sync: $task dropped, not connected")
+        val strap = link.activeStrap
+        if (s == null || strap == null) return log("sync: $task dropped, not connected")
         if (firmwareUpdating.value) return log("sync: $task dropped, firmware update running")
         if (task is SyncTask.Full && !task.forceAll && policy.mock(lastStartMs, clock())) {
             // Zepp shows 2 s of progress here (its mock sync). unstrap says it was just tried, as nothing is synced.
@@ -197,7 +198,7 @@ internal class SyncCoordinator(
             val only = (task as? SyncTask.Demand)?.types
             catching {
                 withTimeout(SyncPolicy.WHOLE_SYNC_MS) {
-                    HistorySync(s, client, dao, settings, inner, log, notifiers.autoDetected::show).run(only)
+                    HistorySync(strap, dao, settings.asSyncCursors(), inner, log, notifiers.autoDetected::show).run(only)
                 }
             }.onFailure { log("sync: $it") }
             forward.cancelAndJoin()
@@ -324,13 +325,22 @@ internal class SyncCoordinator(
         if (written > 0) log("daily energy: $written days")
     }
 
-    /** Debug aid, see [HistorySync.dumpRaw]. */
+    /**
+     * Debug aid: fetches every type the Helio offers since [days] ago and writes each chunk's payload to `files/raw` as
+     * `<code>_<headerTime>.bin`, without storing records or moving sync cursors.
+     */
     fun dumpRaw(days: Int, types: Set<Int>? = null) {
-        val s = link.activeSession ?: return log("dump: not connected")
-        val client = link.gatt ?: return
+        val history = (link.activeStrap as? HelioStrap)?.history ?: return log("dump: not connected")
         scope.launch {
-            val since = nowSeconds() - days * SECONDS_PER_DAY
-            HistorySync(s, client, dao, settings, sync, log).dumpRaw(since, java.io.File(context.filesDir, "raw"), types)
+            val dir = java.io.File(context.filesDir, "raw")
+            if (types == null) dir.deleteRecursively()
+            dir.mkdirs()
+            history.dump(
+                nowSeconds() - days * SECONDS_PER_DAY, types,
+                onType = { sync.value = SyncState.Running(Strings.app.format(R.string.system_sync_dumping, it)) },
+                onChunk = { code, header, payload -> java.io.File(dir, "${code}_$header.bin").writeBytes(payload) },
+            )
+            sync.value = SyncState.Done(System.currentTimeMillis() / MILLIS_PER_SECOND)
         }
     }
 

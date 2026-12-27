@@ -1,5 +1,6 @@
 package org.openstrap.protocol.auth
 
+import org.openstrap.core.strap.LoginRefusedException
 import org.openstrap.protocol.ByteWriter
 import org.openstrap.protocol.bytesOf
 import org.openstrap.protocol.crypto.Aes
@@ -37,7 +38,7 @@ object Auth {
         if (reply.size >= 3 && reply.u8(0) == 0x10 && reply.u8(1) == command) reply.copyOfRange(2, reply.size) else null
 }
 
-class AuthException(val status: Int, message: String) : Exception(message)
+class AuthException(val status: Int, message: String) : LoginRefusedException(message)
 
 /**
  * The already-bound handshake. Pure state machine: the caller sends [step1Request], feeds the device's

@@ -118,16 +118,6 @@ class ServicesTest {
     @Test
     fun parsesHeartRate() {
         assertEquals(72, LiveHeartRate.parsePush("05 4800".hexToBytes()))
-        assertEquals(64, LiveHeartRate.parseMeasurement("00 40".hexToBytes()))
-        assertEquals(300 - 250, (LiveHeartRate.parseMeasurement("01 2c01".hexToBytes()) ?: 50))
-    }
-
-    @Test
-    fun measurementContactBits() {
-        kotlin.test.assertFalse(LiveHeartRate.measurementOffBody("00 40".hexToBytes())) // contact not supported
-        kotlin.test.assertFalse(LiveHeartRate.measurementOffBody("06 40".hexToBytes())) // supported, in contact
-        kotlin.test.assertTrue(LiveHeartRate.measurementOffBody("04 40".hexToBytes())) // supported, no contact
-        kotlin.test.assertFalse(LiveHeartRate.measurementOffBody(ByteArray(0)))
     }
 }
 

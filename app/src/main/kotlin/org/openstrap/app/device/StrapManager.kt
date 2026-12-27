@@ -20,7 +20,6 @@ import org.openstrap.app.data.settings.CallBuzz
 import org.openstrap.app.R
 import org.openstrap.app.i18n.Strings
 import org.openstrap.app.ble.GattClient
-import org.openstrap.app.ble.GattStrapLink
 import org.openstrap.app.ble.StrapUuids
 import org.openstrap.app.data.catching
 import org.openstrap.app.data.db.HealthAlertRow
@@ -32,8 +31,9 @@ import org.openstrap.protocol.services.Gender
 import org.openstrap.protocol.services.HealthAlert
 import org.openstrap.protocol.services.SleepState
 import org.openstrap.protocol.services.UserProfile as StrapUserProfile
+import org.openstrap.core.strap.Strap
 import org.openstrap.protocol.ChannelSession
-import org.openstrap.protocol.services.BatteryInfo
+import org.openstrap.protocol.helio.HelioStrap
 import org.openstrap.protocol.services.Alarm
 import org.openstrap.protocol.services.AlarmCapabilities
 import org.openstrap.protocol.services.AlarmCodec
@@ -83,14 +83,15 @@ class StrapManager(
     private val connections: ConnectionManager = ConnectionManager(
         context, settings, scope, ::log,
         object : ConnectionManager.Hooks {
-            override suspend fun setUp(client: GattClient, link: GattStrapLink, session: ChannelSession) {
-                afterAuth(client, session)
+            override suspend fun setUp(client: GattClient, strap: Strap) {
+                // Any other strap gets a setup of its own when the app can have one ([Straps]).
+                if (strap is HelioStrap) afterAuth(client, strap)
                 // Before the state says Connected: after it, the stream that starts on Connected is cut off and opened twice.
                 live.onConnected()
             }
             override fun connectedState(): ConnectionState.Connected = ConnectionState.Connected(battery, firmware, charging)
-            override suspend fun onConnected(job: CoroutineScope, session: ChannelSession) {
-                connected(job, session)
+            override suspend fun onConnected(job: CoroutineScope, strap: Strap) {
+                if (strap is HelioStrap) connected(job, strap)
             }
             override fun onLinkEnded() {
                 buzzer.linkEnded()
@@ -159,7 +160,8 @@ class StrapManager(
      * info read: the 180A strings, the feature bitmap (0x0028 `01`) and the connect params (0x0015 `01`). Each other
      * failed step is logged and setup goes on without it.
      */
-    private suspend fun afterAuth(client: GattClient, s: ChannelSession) {
+    private suspend fun afterAuth(client: GattClient, strap: HelioStrap) {
+        val s = strap.session
         // Facts of the last connection, so a step that fails here shows as unknown rather than as an old value.
         battery = null
         charging = false
@@ -167,16 +169,17 @@ class StrapManager(
         clock.queryVersion(s)
         clock.setOnConnect(s, client)
         querySettingsVersion(s)
-        readBattery(client, s)
+        readBattery(strap)
         val deviceInformation = queryDeviceInformation(s)
-        readDeviceInfo(client, s, deviceInformation)
+        readDeviceInfo(client, strap, deviceInformation)
         queryFeatures(s)
-        queryMtu(s)
+        queryMtu(strap)
     }
 
     /** Zepp's `nrt.Z`: 0x0015 `01` on every connect, the reply `02 n u16` sets the link's payload MTU. */
-    private suspend fun queryMtu(s: ChannelSession) {
-        val l = connections.link ?: return
+    private suspend fun queryMtu(strap: HelioStrap) {
+        val l = strap.channel
+        val s = strap.session
         if (!s.services.has(Endpoints.CONNECT)) return
         step("connect params query") {
             val r = s.request(Endpoints.CONNECT, ConnectCodec.MTU_QUERY, 5_000) { it.size >= 3 && it.u8(0) == MTU_PUSH }
@@ -187,8 +190,9 @@ class StrapManager(
     }
 
     /** The strap's payload MTU when it changes later (`02 n u16`, unsolicited). Ends with the connection. */
-    private fun CoroutineScope.watchMtu(s: ChannelSession) = launch {
-        val l = connections.link ?: return@launch
+    private fun CoroutineScope.watchMtu(strap: HelioStrap) = launch {
+        val l = strap.channel
+        val s = strap.session
         if (!s.services.has(Endpoints.CONNECT)) return@launch
         launch {
             s.messagesFor(Endpoints.CONNECT).collect { r ->
@@ -243,10 +247,8 @@ class StrapManager(
     }
 
     /** Firmware, hardware and serial from the device information service, into [info]. */
-    private suspend fun readDeviceInfo(client: GattClient, s: ChannelSession, deviceInformation: SettingsGroup?) {
-        firmware = step("firmware read") {
-            client.read(StrapUuids.DEVICE_INFO_SERVICE, StrapUuids.SOFTWARE_REVISION).toString(Charsets.UTF_8).trimEnd('\u0000')
-        }
+    private suspend fun readDeviceInfo(client: GattClient, strap: HelioStrap, deviceInformation: SettingsGroup?) {
+        firmware = strap.firmware()
         log("firmware=$firmware")
         val hardware = step("hardware read") {
             client.read(StrapUuids.DEVICE_INFO_SERVICE, StrapUuids.HARDWARE_REVISION).toString(Charsets.UTF_8).trimEnd('\u0000')
@@ -255,31 +257,13 @@ class StrapManager(
             client.read(StrapUuids.DEVICE_INFO_SERVICE, StrapUuids.SERIAL_NUMBER).toString(Charsets.UTF_8).trimEnd('\u0000')
         }
         val dfu = GattDfuLink(client).available
-        info.value = StrapInfo(firmware, hardware, serial, dfu, s.services.has(Endpoints.FIND_DEVICE), deviceInformation)
+        info.value = StrapInfo(firmware, hardware, serial, dfu, strap.session.services.has(Endpoints.FIND_DEVICE), deviceInformation)
         log("hardware=$hardware dfu=$dfu")
     }
 
-    /** Zepp's `yst.X0`: the module version, then the level, read once more after 2 s if that came back empty. */
-    private suspend fun readBattery(client: GattClient, s: ChannelSession) {
-        if (s.services.has(Endpoints.BATTERY)) {
-            step("battery version query") {
-                val r = s.request(Endpoints.BATTERY, BatteryInfo.VERSION, 5_000) {
-                    it.isNotEmpty() && it.u8(0) == BatteryInfo.VERSION_REPLY
-                }
-                log("battery version ${r.toHex()}")
-            }
-        }
-        val read = suspend {
-            step("battery read") {
-                if (s.services.has(Endpoints.BATTERY)) {
-                    BatteryInfo.parseChannel(s.request(Endpoints.BATTERY, BatteryInfo.GET) { it.u8(0) == 0x04 })
-                } else {
-                    BatteryInfo.parse(client.read(StrapUuids.MAIN_SERVICE, StrapUuids.BATTERY))
-                }
-            }
-        }
-        (read() ?: run { delay(BATTERY_RETRY_MS); read() })?.let {
-            battery = it.level
+    private suspend fun readBattery(strap: HelioStrap) {
+        strap.battery()?.let {
+            battery = it.percent
             charging = it.charging == true
         }
         log("battery=$battery charging=$charging")
@@ -289,10 +273,11 @@ class StrapManager(
      * Connected: this connection's listeners in [job], the connect job, so they end with it. Then, as Zepp's connected
      * event: steps notify with the app in front, the connect sync, and live HR only if a screen or workout holds it.
      */
-    private fun connected(job: CoroutineScope, s: ChannelSession) {
+    private fun connected(job: CoroutineScope, strap: HelioStrap) {
+        val s = strap.session
         with(job) {
-            watchBattery(s)
-            watchMtu(s)
+            watchBattery(strap)
+            watchMtu(strap)
             watchPings(s)
             watchSteps(s)
             watchDataAvailable(s)
@@ -547,16 +532,14 @@ class StrapManager(
     )
 
     // The watch* listeners run in the connect job, so they end with the connection instead of piling up.
-    private fun CoroutineScope.watchBattery(s: ChannelSession) = launch {
-        s.messagesFor(Endpoints.BATTERY).collect { payload ->
-            BatteryInfo.parseChannel(payload)?.let { info ->
-                battery = info.level
-                charging = info.charging == true
-                log("battery update ${info.level}% charging=$charging")
-                // One atomic change, so a Disconnect landing meanwhile isn't overwritten with Connected.
-                connection.update {
-                    (it as? ConnectionState.Connected)?.copy(batteryPercent = info.level, charging = info.charging == true) ?: it
-                }
+    private fun CoroutineScope.watchBattery(strap: Strap) = launch {
+        strap.batteryChanges.collect { now ->
+            battery = now.percent
+            charging = now.charging == true
+            log("battery update ${now.percent}% charging=$charging")
+            // One atomic change, so a Disconnect landing meanwhile isn't overwritten with Connected.
+            connection.update {
+                (it as? ConnectionState.Connected)?.copy(batteryPercent = now.percent, charging = now.charging == true) ?: it
             }
         }
     }
@@ -629,7 +612,7 @@ class StrapManager(
     /** Every sync the user asks for is Zepp's USER_ACTION: run only if 120 s have passed since the last good one. */
     override fun syncNow() = syncs.userAction(asked = true)
 
-    /** Debug aid, see [HistorySync.dumpRaw]. */
+    /** Debug aid, see [SyncCoordinator.dumpRaw]. */
     fun dumpRaw(days: Int, types: Set<Int>? = null) = syncs.dumpRaw(days, types)
 
     /** Debug aid: sends [payload] to [endpoint] and logs every reply on it for 5 s. */
@@ -638,8 +621,8 @@ class StrapManager(
         scope.launch {
             val listener = launch { s.messagesFor(endpoint).collect { log("probe %04x < %s".format(endpoint, it.toHex())) } }
             // Device-side chunk ACKs on 0016 carry transport errors (e.g. status 5 = unknown endpoint).
-            val acks = connections.link?.let { l ->
-                launch { l.controlNotifications.collect { log("probe %04x ack < %s".format(endpoint, it.toHex())) } }
+            val acks = (connections.strap as? HelioStrap)?.let { h ->
+                launch { h.channel.controlNotifications.collect { log("probe %04x ack < %s".format(endpoint, it.toHex())) } }
             }
             log("probe %04x > %s".format(endpoint, payload.toHex()))
             catching { s.send(endpoint, payload) }.onFailure { log("probe failed: $it") }
@@ -808,7 +791,6 @@ class StrapManager(
         const val MTU_PUSH = 0x02
         const val STEPS_NOTIFY_REPLY = 0x06
         const val STEPS_DEBOUNCE_MS = StepsNotify.DEBOUNCE_MS
-        const val BATTERY_RETRY_MS = 2_000L
         const val SENT_PROFILE = "profile_crc"
         const val SENT_CALORIE_GOAL = "calorie_goal"
     }

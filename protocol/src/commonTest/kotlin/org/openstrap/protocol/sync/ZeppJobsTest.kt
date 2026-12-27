@@ -1,8 +1,9 @@
-package org.openstrap.app.device
+package org.openstrap.protocol.sync
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
+import org.openstrap.protocol.hex
 import org.openstrap.protocol.hexToBytes
 import org.openstrap.protocol.services.DeviceFeatures
 import org.openstrap.protocol.services.Endpoints
@@ -24,7 +25,7 @@ class ZeppJobsTest {
     private fun names(jobs: List<ZeppJob>) = jobs.map {
         when (it) {
             is ZeppJob.Gdsp -> it.spec.code.toString()
-            is ZeppJob.Readiness -> "r%02x".format(it.op)
+            is ZeppJob.Readiness -> "r${it.op.hex(2)}"
             ZeppJob.Pai -> "pai"
         }
     }

@@ -10,29 +10,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.openstrap.app.ble.GattClient
-import org.openstrap.app.ble.StrapUuids
 import org.openstrap.app.data.catching
-import org.openstrap.protocol.ChannelSession
-import org.openstrap.protocol.services.Endpoints
-import org.openstrap.protocol.services.LiveHeartRate
+import org.openstrap.core.strap.LiveHeartRate
 import org.openstrap.protocol.services.SportSession
-import org.openstrap.protocol.toHex
-import org.openstrap.protocol.u8
 
 /**
- * Live heart rate from the strap, on the channel push, or the standard 2A37 characteristic without it. As in Zepp
- * 10.10.5 it streams only while something uses it ([wanted]): a screen that shows it, with the app in front, or a
- * workout recording. Never just because the strap connected. There is no switch for it, as in Zepp: the strap's own
- * measuring is set by its monitor frequency.
+ * Live heart rate from the strap, whichever way it sends it ([LiveHeartRate]). As in Zepp 10.10.5 it streams only while
+ * something uses it ([wanted]): a screen that shows it, with the app in front, or a workout recording. Never just
+ * because the strap connected. There is no switch for it, as in Zepp: the strap's own measuring is set by its monitor
+ * frequency.
  */
 // One setter per reason to stream, as StrapController has them, plus start, stop and the reading.
 @Suppress("TooManyFunctions")
@@ -67,9 +59,8 @@ internal class LiveHeartRateStream(
     /** True from the first command of a stream to the end of its stop, so a stop is sent only for a stream that opened. */
     private val wireOpen = MutableStateFlow(false)
 
-    /** The session and client the open stream was sent on, for its stop. Touched by the one coroutine in [follow] only. */
-    private var openSession: ChannelSession? = null
-    private var openClient: GattClient? = null
+    /** What the open stream was asked of, for its stop. Touched by the one coroutine in [follow] only. */
+    private var open: LiveHeartRate? = null
 
     /** What [follow] acts on: stream or not, on which connection. */
     private data class Plan(val stream: Boolean, val connect: Int)
@@ -135,13 +126,13 @@ internal class LiveHeartRateStream(
     /** Tells the strap to stop, if a stream was opened and the link is still up. Not cancellable: both commands go out. */
     private suspend fun closeWire() {
         liveHeartRate.value = null
-        val s = openSession
-        val client = openClient
-        openSession = null
-        openClient = null
+        val live = open
+        open = null
         if (!wireOpen.value) return
         withContext(NonCancellable) {
-            if (connection.value is ConnectionState.Connected) stop(s, client)
+            if (connection.value is ConnectionState.Connected) {
+                catching { live?.stop() }.onFailure { log("live hr stop failed: $it") }
+            }
             wireOpen.value = false
         }
     }
@@ -150,97 +141,20 @@ internal class LiveHeartRateStream(
     @Suppress("SuspendFunSwallowedCancellation", "TooGenericExceptionCaught")
     private suspend fun stream() {
         liveHeartRate.value = null
-        val s = link.activeSession ?: return
-        val client = link.gatt ?: return
+        val live = link.activeStrap?.liveHeartRate ?: return
         synchronized(sources) { sources.reset() }
-        openSession = s
-        openClient = client
+        open = live
         wireOpen.value = true
         coroutineScope {
             launch { clearWhenStale() }
             try {
-                val channel = s.services.has(Endpoints.HEART_RATE)
-                listen(s, client, channel)
-                if (channel) {
-                    // Zepp's `az5`: up to 15 s for the open's answer, and 0x0048 only once it is `05 00`.
-                    val opened = s.request(Endpoints.OPEN_APP, LiveHeartRate.OPEN, OPEN_TIMEOUT_MS) { it.u8(0) == OPEN_REPLY }
-                    log("live hr open: ${opened.toHex()}")
-                    check(opened.size >= 2 && opened.u8(1) == OPEN_OK) { "live hr open refused: ${opened.toHex()}" }
-                    val subscribed = s.request(Endpoints.HEART_RATE, LiveHeartRate.SUBSCRIBE, SUBSCRIBE_TIMEOUT_MS) {
-                        it.u8(0) == SUBSCRIBE_REPLY
-                    }
-                    log("live hr subscribe: ${subscribed.toHex()}")
-                } else {
-                    client.write(StrapUuids.HEART_RATE_SERVICE, StrapUuids.HR_CONTROL, LiveHeartRate.LEGACY_START, withResponse = true)
-                    log("live hr started via 2A39")
-                }
-                while (isActive) {
-                    delay(LiveHeartRate.KEEP_ALIVE_MS)
-                    if (channel) {
-                        // Zepp only logs the keep-alive's result: a failed one doesn't stop the stream.
-                        catching { s.send(Endpoints.OPEN_APP, LiveHeartRate.KEEP_ALIVE) }
-                            .onFailure { log("live hr keep-alive failed: $it") }
-                    } else {
-                        val keepAlive = LiveHeartRate.LEGACY_KEEP_ALIVE
-                        client.write(StrapUuids.HEART_RATE_SERVICE, StrapUuids.HR_CONTROL, keepAlive, withResponse = true)
-                    }
-                }
+                live.stream { offer(HeartRateSources.Source.STREAM, it.bpm, noReading = it.bpm == null) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 log("live hr failed: $e")
                 liveHeartRate.value = null
             }
         }
-    }
-
-    /**
-     * Collects the channel push on a strap that has 0x0048 ([channel]), else the standard 2A37 characteristic, in this
-     * stream's job. Never both: Zepp builds one path per connection and subscribes to 2A37 only on a strap without
-     * 0x0048 (`srg0.h`; its 2A37 class `gok` exists only inside the GATT path `dok`).
-     */
-    private suspend fun CoroutineScope.listen(s: ChannelSession, client: GattClient, channel: Boolean) {
-        var pushes = 0
-        launch {
-            s.messagesFor(Endpoints.HEART_RATE).collect { p ->
-                if (pushes++ == 0) log("live hr 0048 < ${p.toHex()}")
-                LiveHeartRate.parsePush(p)?.let { offer(HeartRateSources.Source.CHANNEL, it, noReading = false) }
-            }
-        }
-        // A run of keep-alives is answered alike; log the answer each time it changes (`05 00` open, `05 03` closed).
-        var last: String? = null
-        launch {
-            s.messagesFor(Endpoints.OPEN_APP).collect { p ->
-                val hex = p.toHex()
-                if (p.isNotEmpty() && p.u8(0) == OPEN_REPLY && hex != last) {
-                    last = hex
-                    log("live hr 001d < $hex")
-                }
-            }
-        }
-        if (channel) return
-        var measurements = 0
-        launch {
-            client.notifications.filter { it.characteristic == StrapUuids.HR_MEASUREMENT }
-                .collect { n ->
-                    if (measurements++ == 0) log("live hr 2a37 < ${n.value.toHex()}")
-                    val offBody = LiveHeartRate.measurementOffBody(n.value)
-                    val bpm = LiveHeartRate.parseMeasurement(n.value)
-                    if (offBody || bpm != null) offer(HeartRateSources.Source.MEASUREMENT, bpm, offBody)
-                }
-        }
-        catching { client.enableNotifications(StrapUuids.HEART_RATE_SERVICE, StrapUuids.HR_MEASUREMENT) }
-            .onFailure { log("2A37 subscribe failed: $it") }
-    }
-
-    private suspend fun stop(s: ChannelSession?, client: GattClient?) {
-        catching {
-            if (s != null && s.services.has(Endpoints.HEART_RATE)) {
-                s.send(Endpoints.OPEN_APP, LiveHeartRate.CLOSE)
-                s.send(Endpoints.HEART_RATE, LiveHeartRate.UNSUBSCRIBE)
-            } else {
-                client?.write(StrapUuids.HEART_RATE_SERVICE, StrapUuids.HR_CONTROL, LiveHeartRate.LEGACY_STOP, withResponse = true)
-            }
-        }.onFailure { log("live hr stop failed: $it") }
     }
 
     /**
@@ -291,11 +205,6 @@ internal class LiveHeartRateStream(
     }
 
     private companion object {
-        const val OPEN_TIMEOUT_MS = 15_000L
-        const val OPEN_OK = 0x00
-        const val SUBSCRIBE_TIMEOUT_MS = 5_000L
-        const val OPEN_REPLY = 0x05
-        const val SUBSCRIBE_REPLY = 0x04
         const val STALE_CHECK_MS = 2_000L
         const val PAUSE_WAIT_MS = 5_000L
     }

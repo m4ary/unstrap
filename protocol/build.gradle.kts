@@ -23,11 +23,13 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.coroutines.core)
+            api(project(":core"))
             api(libs.datetime)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.coroutines.test)
+            implementation(project(":straps:testing"))
         }
         jvmTest.dependencies {
             implementation(libs.junit)

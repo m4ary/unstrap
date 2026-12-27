@@ -1,5 +1,6 @@
 package org.openstrap.protocol.services
 
+import org.openstrap.core.strap.StrapRecord
 import org.openstrap.protocol.ByteReader
 import org.openstrap.protocol.ByteWriter
 import org.openstrap.protocol.u8
@@ -26,7 +27,7 @@ data class StrapReadiness(
     val sleepRestingHr: Int?,
     val algorithmVersion: String,
     val insightId: Int,
-)
+) : StrapRecord
 
 /**
  * Readiness commands. Read-only here: `00` version, `08 <since u32>` score; replies are `<cmd+1> status …`

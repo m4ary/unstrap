@@ -7,6 +7,7 @@ import org.openstrap.app.ble.GattUnusableException
 import org.openstrap.app.i18n.Strings
 import org.openstrap.protocol.ProtocolException
 import org.openstrap.protocol.ProtocolTimeoutException
+import org.openstrap.core.strap.LoginRefusedException
 import org.openstrap.protocol.auth.AuthException
 
 /**
@@ -30,7 +31,12 @@ object ConnectErrors {
      * scheduled (audit E4) and background triggers stop trying.
      */
     fun isFinal(e: Throwable): Boolean =
-        e is GattUnusableException || e.isPermission() || (e is AuthException && PairingErrors.keyRejected(e.status))
+        when (e) {
+            is GattUnusableException -> true
+            is AuthException -> PairingErrors.keyRejected(e.status)
+            is LoginRefusedException -> true
+            else -> e.isPermission()
+        }
 
     private fun Throwable.isPermission(): Boolean = generateSequence(this) { it.cause }.any { it is SecurityException }
 }

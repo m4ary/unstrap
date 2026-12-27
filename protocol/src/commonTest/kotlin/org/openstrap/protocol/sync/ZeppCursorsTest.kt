@@ -1,18 +1,23 @@
-package org.openstrap.app.device
+package org.openstrap.protocol.sync
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.toInstant
 import org.openstrap.protocol.history.ActivitySample
 import org.openstrap.protocol.history.HistoryDataType
 import org.openstrap.protocol.history.HrvRmssd
 import org.openstrap.protocol.history.TodayActivityExtended
-import java.time.ZoneId
-import java.time.ZonedDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ZeppCursorsTest {
-    private val dubai = ZoneId.of("Asia/Dubai")
-    private fun at(h: Int, m: Int, day: Int = 8) = ZonedDateTime.of(2026, 11, day, h, m, 17, 0, dubai).toEpochSecond()
+    private val dubai = TimeZoneContext.System.get("Asia/Dubai")
+    private fun moment(month: Int, day: Int, h: Int, m: Int, s: Int) =
+        LocalDateTime(2026, month, day, h, m, s).toInstant(UtcOffset(hours = 4)).epochSeconds
+
+    private fun at(h: Int, m: Int, day: Int = 8) = moment(11, day, h, m, 17)
     private val now = at(15, 30)
 
     @Test
@@ -58,7 +63,7 @@ class ZeppCursorsTest {
         assertEquals(c, start(HistoryDataType.HRV_RMSSD, mapOf(HistoryDataType.HRV_RMSSD to c)))
         // Sport effect ahead of now: a month back at the half day.
         assertEquals(
-            ZonedDateTime.of(2026, 10, 8, 12, 0, 0, 0, dubai).toEpochSecond(),
+            moment(10, 8, 12, 0, 0),
             start(HistoryDataType.SPORT_EFFECT, mapOf(HistoryDataType.SPORT_EFFECT to now + 60)),
         )
     }

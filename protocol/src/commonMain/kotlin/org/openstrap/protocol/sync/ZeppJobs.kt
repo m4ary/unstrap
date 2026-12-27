@@ -1,8 +1,9 @@
-package org.openstrap.app.device
+package org.openstrap.protocol.sync
 
 import org.openstrap.protocol.history.HistoryTypeSpec
 import org.openstrap.protocol.history.HistoryTypeSpecs
 import org.openstrap.protocol.services.DeviceFeatures
+import org.openstrap.protocol.services.Endpoints
 import org.openstrap.protocol.services.ReadinessCodec
 
 /** One job of Zepp 10.10.5's history sync. */
@@ -55,7 +56,7 @@ internal object ZeppJobs {
         fun gdsp(code: Int) {
             HistoryTypeSpecs.forCode(code)?.takeIf { it.parser != null }?.let { add(ZeppJob.Gdsp(it)) }
         }
-        val readiness = g.hasEndpoint(org.openstrap.protocol.services.Endpoints.READINESS)
+        val readiness = g.hasEndpoint(Endpoints.READINESS)
         if (g.bit(49, 58)) gdsp(58)
         if (g.sleepPlan) gdsp(66)
         if (g.bit(65, 72)) gdsp(72)
@@ -72,7 +73,7 @@ internal object ZeppJobs {
         }
         // Sports effect through `vf70` when bit 10 (FirstBeat) is clear.
         if (g.features?.group2(10) != true && g.bit(50, 59)) gdsp(59)
-        if ((g.paiVersion ?: 0) >= 5 && g.hasEndpoint(org.openstrap.protocol.services.Endpoints.PAI)) add(ZeppJob.Pai) else gdsp(13)
+        if ((g.paiVersion ?: 0) >= 5 && g.hasEndpoint(Endpoints.PAI)) add(ZeppJob.Pai) else gdsp(13)
         gdsp(56)
         gdsp(57)
         if (g.bit(62, 70)) gdsp(70)

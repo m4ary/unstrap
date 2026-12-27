@@ -16,7 +16,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openstrap.app.ble.GattException
-import org.openstrap.app.ble.Notification
 import org.openstrap.app.data.db.ActivityMinute
 import org.openstrap.app.data.db.DeletedWorkout
 import org.openstrap.app.data.db.DismissedWorkout
@@ -24,9 +23,12 @@ import org.openstrap.app.data.db.OpenStrapDatabase
 import org.openstrap.app.data.db.SportEffectRow
 import org.openstrap.app.testing.inMemoryDb
 import org.openstrap.app.testing.workout
+import org.openstrap.core.strap.BluetoothCharacteristic
+import org.openstrap.core.strap.BluetoothLink
+import org.openstrap.core.strap.BluetoothValue
 import org.openstrap.protocol.ByteWriter
-import org.openstrap.protocol.ChannelSession
-import org.openstrap.protocol.StrapLink
+import org.openstrap.protocol.helio.HelioBluetooth
+import org.openstrap.protocol.helio.HelioStrap
 import org.openstrap.protocol.history.FetchCodec
 import org.openstrap.protocol.history.GdspTime
 import org.openstrap.protocol.history.HistoryDataType
@@ -37,16 +39,17 @@ import java.nio.ByteOrder
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.util.UUID
+import java.time.temporal.ChronoUnit
 
 /**
- * A strap that speaks the device side of GDSP over HUAMI(0004) and (0005) (04 §1): it answers the version query with
+ * A strap with no channel endpoints that speaks the device side of GDSP over HUAMI(0004) and (0005) (04 §1): it answers the version query with
  * the types it holds, each START with the records at or after the cursor, a few per chunk, and every ACK.
  */
-private class SimulatedStrap : HistoryGatt {
+private class SimulatedStrap : BluetoothLink {
     override val connected = MutableStateFlow(true)
-    private val out = MutableSharedFlow<Notification>(extraBufferCapacity = 4096)
-    override val notifications = out
+    private val out = MutableSharedFlow<BluetoothValue>(extraBufferCapacity = 4096)
+    override val values = out
+    override val maxWriteSize = 20
 
     /** Each type's records by code, as (timestamp, record bytes), oldest first. */
     val records = mutableMapOf<Int, List<Pair<Long, ByteArray>>>()
@@ -66,9 +69,15 @@ private class SimulatedStrap : HistoryGatt {
     val acks = mutableListOf<Int>()
     private var pending = ByteArray(0)
 
-    override suspend fun enableNotifications(service: UUID, uuid: UUID) = onEnable()
+    override fun has(characteristic: BluetoothCharacteristic) = true
 
-    override suspend fun write(service: UUID, uuid: UUID, value: ByteArray, withResponse: Boolean) {
+    override suspend fun read(characteristic: BluetoothCharacteristic) = ByteArray(0)
+
+    override suspend fun listen(characteristic: BluetoothCharacteristic) = onEnable()
+
+    override suspend fun stopListening(characteristic: BluetoothCharacteristic) = Unit
+
+    override suspend fun write(characteristic: BluetoothCharacteristic, value: ByteArray, withReply: Boolean) {
         // The sync's two listeners must be there before the first reply, or it is lost.
         out.subscriptionCount.first { it >= 2 }
         when (value[0].toInt()) {
@@ -97,7 +106,7 @@ private class SimulatedStrap : HistoryGatt {
                 control(w.u8(0).toByteArray())
             }
             FetchCodec.OP_TRANSFER -> {
-                pending.toList().chunked(19).forEachIndexed { i, c -> out.emit(Notification(HISTORY_DATA, byteArrayOf(i.toByte()) + c.toByteArray())) }
+                pending.toList().chunked(19).forEachIndexed { i, c -> out.emit(BluetoothValue(HelioBluetooth.HISTORY_DATA.id, byteArrayOf(i.toByte()) + c.toByteArray())) }
                 control(ByteWriter().u8(0x10).u8(2).u8(1).u32(org.openstrap.protocol.crypto.crc32(pending)).toByteArray())
             }
             FetchCodec.OP_ACK -> {
@@ -107,12 +116,8 @@ private class SimulatedStrap : HistoryGatt {
         }
     }
 
-    private suspend fun control(bytes: ByteArray) = out.emit(Notification(HISTORY_CONTROL, bytes))
+    private suspend fun control(bytes: ByteArray) = out.emit(BluetoothValue(HelioBluetooth.HISTORY_CONTROL.id, bytes))
 
-    companion object {
-        val HISTORY_CONTROL: UUID = UUID.fromString("00000004-0000-3512-2118-0009af100700")
-        val HISTORY_DATA: UUID = UUID.fromString("00000005-0000-3512-2118-0009af100700")
-    }
 }
 
 private class MemoryCursors(var onSet: suspend (String, Long) -> Unit = { _, _ -> }) : SyncCursors {
@@ -125,15 +130,6 @@ private class MemoryCursors(var onSet: suspend (String, Long) -> Unit = { _, _ -
         values[key] = epochSeconds
     }
 }
-
-/** A session with no channel endpoints, so history control runs over HUAMI(0004), all of it on [SimulatedStrap]. */
-private fun gattOnlySession() = ChannelSession(object : StrapLink {
-    override val payloadMtu = 20
-    override suspend fun writeControl(data: ByteArray) = Unit
-    override suspend fun writeData(data: ByteArray) = Unit
-    override val controlNotifications = kotlinx.coroutines.flow.emptyFlow<ByteArray>()
-    override val dataNotifications = kotlinx.coroutines.flow.emptyFlow<ByteArray>()
-})
 
 /** HistorySync against a simulated strap and a real database (audit test 3, C2, C3 and P4). */
 @RunWith(RobolectricTestRunner::class)
@@ -155,7 +151,11 @@ class HistorySyncTest {
     }
     @After fun close() = db.close()
 
-    private fun sync() = HistorySync(gattOnlySession(), strap, dao, cursors, state, { synchronized(log) { log += it } })
+    private fun note(line: String) {
+        synchronized(log) { log += line }
+    }
+
+    private fun sync() = HistorySync(HelioStrap(strap, key = null, ::note), dao, cursors, state, ::note)
 
     private fun hrv(ts: Long, rmssd: Int) = ts to ByteWriter().u32(ts).u8(0).u8(rmssd).toByteArray()
     private fun sdnn(ts: Long, centiMs: Long) = ts to ByteWriter().u32(ts).u8(0).u32(centiMs).toByteArray()
@@ -380,13 +380,17 @@ class HistorySyncTest {
     private val day = 24 * 3600L
     private val now get() = System.currentTimeMillis() / 1000
 
+    /** Two days ago at the start of the half day it is now, where Zepp starts a type with no cursor. */
+    private fun twoDaysBack(): Long =
+        Instant.ofEpochSecond(now).atZone(zone).minusDays(2).let { it.withHour(it.hour / 12 * 12) }.truncatedTo(ChronoUnit.HOURS).toEpochSecond()
+
     @Test fun `a type with no cursor starts two days back at the half day, as Zepp`() = runTest {
         // Forget strap cleared the cursors, and the strap was away for longer than two days.
         strap.records[HistoryDataType.HRV_RMSSD.code] = listOf(hrv(base - 10 * day, 40), hrv(base - 5 * day, 50), hrv(base, 60))
-        val before = ZeppCursors.default(now, zone)
+        val before = twoDaysBack()
         runSync()
         val first = strap.starts.first { it.first == HistoryDataType.HRV_RMSSD.code }.second
-        assertTrue("$first", first == before || first == ZeppCursors.default(now, zone))
+        assertTrue("$first", first == before || first == twoDaysBack())
         assertEquals(listOf(base), table("SELECT timestamp FROM hrv ORDER BY timestamp").map { it[0] })
     }
 
@@ -467,7 +471,7 @@ class HistorySyncTest {
     @Test fun `second HR v2 starts from 76's cursor and writes it there`() = runTest {
         cursors.values[key(HistoryDataType.SEC_HR)] = base
         cursors.values[key(HistoryDataType.SEC_HR_V2)] = base - day
-        cursors.values[HistorySync.CURSORS_ZEPP_KEY] = 1
+        cursors.values["cursors_zepp_10105"] = 1
         val block = ByteWriter().u32(base).u16(3).u8(60).u8(61).u8(62).toByteArray()
         strap.records[HistoryDataType.SEC_HR_V2.code] = listOf(base to block)
         runSync()

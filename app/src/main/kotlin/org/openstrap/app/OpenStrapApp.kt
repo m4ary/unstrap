@@ -17,6 +17,7 @@ import org.openstrap.app.device.CompanionLink
 import org.openstrap.app.device.PhoneAlerts
 import org.openstrap.app.device.StrapController
 import org.openstrap.app.device.StrapManager
+import org.openstrap.app.device.Straps
 import org.openstrap.app.export.CsvExporter
 import org.openstrap.app.health.HealthConnectExporter
 import org.openstrap.app.i18n.ResourceStrings
@@ -54,7 +55,7 @@ class AppContainer(val app: Application) {
     val rewards = org.openstrap.app.data.RewardsKeeper(database.healthDao(), settings, maxHeartRates)
     /** Every weigh-in, and the only way to change one: your weight in the profile follows it. */
     val weightLog = org.openstrap.app.data.WeightLog(database.healthDao(), settings, appScope)
-    val scanner = BleScanner(app)
+    val scanner = BleScanner(app, Straps.kinds)
     val csv = CsvExporter(database.healthDao())
     val healthConnect = HealthConnectExporter(app, database.healthDao())
     val strap: StrapController = StrapManager(app, settings, database.healthDao(), scope = appScope)

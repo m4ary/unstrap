@@ -1,16 +1,26 @@
-package org.openstrap.app.device
+package org.openstrap.protocol.sync
 
-import org.openstrap.app.data.Days
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TransitionHandler
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import org.openstrap.core.strap.HistoryKeeper
 import org.openstrap.protocol.history.ActivitySample
 import org.openstrap.protocol.history.HistoryDataType
 import org.openstrap.protocol.history.HistoryRecord
-import java.time.ZoneId
-import java.time.ZonedDateTime
+import kotlin.time.Instant
 
 /**
  * Zepp 10.10.5's history cursors, type by type (codemap sync-zepp-10.10.5 §5.2, §5.3). Epoch seconds: Zepp keeps
  * milliseconds, but a START carries whole seconds, so its "+ 1 ms" asks for the same second again.
  */
+// Zepp's rules, each a small function.
+@Suppress("TooManyFunctions")
 internal object ZeppCursors {
     /** Zepp's floor for any cursor, 2014-01-01 00:00 at UTC+8 (`TimestampCorrectUseCase`, `c5a0`). */
     const val FLOOR = 1_388_505_600L
@@ -25,15 +35,37 @@ internal object ZeppCursors {
      * Where a type with no cursor starts (`ty80.f`, no cloud list): now − 2 days, with `Calendar.HOUR` (the 12-hour
      * field), minute and second set to 0. So 15:30 gives 12:00 that day and 09:30 gives 00:00.
      */
-    fun default(now: Long, zone: ZoneId): Long =
-        twelveHourFloor(ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(now), zone).minusDays(DEFAULT_DAYS))
+    fun default(now: Long, zone: TimeZone): Long =
+        twelveHourFloor(daysBack(now, zone, DateTimeUnit.DAY, DEFAULT_DAYS), zone)
 
-    private const val DEFAULT_DAYS = 2L
+    private const val DEFAULT_DAYS = 2
     private const val NOON = 12
 
     /** `Calendar.set(HOUR, 0)` then minute and second 0: the start of the half day. */
-    private fun twelveHourFloor(t: ZonedDateTime): Long =
-        t.withHour(if (t.hour >= NOON) NOON else 0).withMinute(0).withSecond(0).withNano(0).toEpochSecond()
+    private fun twelveHourFloor(at: Instant, zone: TimeZone): Long {
+        val local = at.toLocalDateTime(zone)
+        return moment(LocalDateTime(local.date, LocalTime(if (local.hour >= NOON) NOON else 0, 0)), at, zone).epochSeconds
+    }
+
+    /** [now]'s clock time, [count] of [unit] earlier on the calendar. */
+    private fun daysBack(now: Long, zone: TimeZone, unit: DateTimeUnit.DateBased, count: Int): Instant {
+        val at = Instant.fromEpochSeconds(now)
+        val local = at.toLocalDateTime(zone)
+        return moment(LocalDateTime(local.date.minus(count, unit), local.time), at, zone)
+    }
+
+    /**
+     * The moment of the clock time [local]. One that comes twice, as clocks go back, is the one with the UTC offset of
+     * [near] if either has it, and one that is skipped moves on by what was skipped, as `java.time` does it.
+     */
+    private fun moment(local: LocalDateTime, near: Instant, zone: TimeZone): Instant {
+        val sameOffset = local.toInstant(zone.offsetAt(near))
+        return if (sameOffset.toLocalDateTime(zone) == local) sameOffset else local.toInstant(zone, TransitionHandler.USE_OFFSET_BEFORE)
+    }
+
+    /** The first moment of the local day [epoch] is in. */
+    fun dayStart(epoch: Long, zone: TimeZone): Long =
+        Instant.fromEpochSeconds(epoch).toLocalDateTime(zone).date.atStartOfDayIn(zone).epochSeconds
 
     /** A stored cursor as read (`c5a0`): below [FLOOR] is raised, over now + 1 h becomes max(now − 48 h, bind) capped at now. */
     fun onRead(value: Long, now: Long, bindTime: Long? = null): Long = when {
@@ -43,8 +75,8 @@ internal object ZeppCursors {
     }
 
     /** The cursor stored under [key] as Zepp reads it: corrected, or the default when there is none. */
-    suspend fun read(cursors: SyncCursors, key: String, now: Long, zone: ZoneId): Long =
-        cursors.get(key)?.let { onRead(it, now) } ?: default(now, zone)
+    suspend fun read(cursors: HistoryKeeper, key: String, now: Long, zone: TimeZone): Long =
+        cursors.place(key)?.let { onRead(it, now) } ?: default(now, zone)
 
     /** A cursor as written (`c5a0`): below [FLOOR] is raised, over now + 1 h becomes now. */
     fun onWrite(value: Long, now: Long): Long = when {
@@ -57,12 +89,12 @@ internal object ZeppCursors {
      * The first START's time for [type], from the corrected cursors ([read] gives a type's stored cursor or the
      * default). Null for a type Zepp skips.
      */
-    fun start(type: HistoryDataType, now: Long, zone: ZoneId, read: (HistoryDataType) -> Long): Long = when (type) {
+    fun start(type: HistoryDataType, now: Long, zone: TimeZone, read: (HistoryDataType) -> Long): Long = when (type) {
         // Zepp's sleep result job: the stored day from its local midnight, never before now − 45 days.
-        HistoryDataType.SLEEP_RESULT -> maxOf(Days.start(read(type), zone), now - SLEEP_RESULT_DAYS * DAY)
-        HistoryDataType.RESTING_HEART_RATE -> Days.start(read(type), zone)
+        HistoryDataType.SLEEP_RESULT -> maxOf(dayStart(read(type), zone), now - SLEEP_RESULT_DAYS * DAY)
+        HistoryDataType.RESTING_HEART_RATE -> dayStart(read(type), zone)
         // Max HR follows the activity cursor, from that day's midnight (`c1t`).
-        HistoryDataType.DAILY_MAX_EXERCISE_HR -> Days.start(read(HistoryDataType.ACTIVITY), zone)
+        HistoryDataType.DAILY_MAX_EXERCISE_HR -> dayStart(read(HistoryDataType.ACTIVITY), zone)
         // Both second-HR types start from what 76 holds (Zepp: the newest stored second-HR record + 1 ms).
         HistoryDataType.SEC_HR, HistoryDataType.SEC_HR_V2 -> read(HistoryDataType.SEC_HR)
         // 74 and the sleep plan (66, stored plan time − 1000 ms) start a second back.
@@ -76,8 +108,8 @@ internal object ZeppCursors {
     }
 
     /** Sport effect's cursor in the future: now − 1 month, with the 12-hour HOUR field, minute and second at 0 (`vf70`). */
-    private fun monthBack(now: Long, zone: ZoneId): Long =
-        twelveHourFloor(ZonedDateTime.ofInstant(java.time.Instant.ofEpochSecond(now), zone).minusMonths(1))
+    private fun monthBack(now: Long, zone: TimeZone): Long =
+        twelveHourFloor(daysBack(now, zone, DateTimeUnit.MONTH, 1), zone)
 
     /**
      * The next START's time after a chunk from [headerTime] that gave [records], or null to stop. [parsed] is the

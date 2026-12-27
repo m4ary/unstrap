@@ -3,10 +3,11 @@ package org.openstrap.protocol.history
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import org.openstrap.core.strap.StrapRecord
 import kotlin.time.Instant
 
 /** Every parsed record carries a UTC epoch-second timestamp. */
-sealed interface HistoryRecord {
+sealed interface HistoryRecord : StrapRecord {
     val timestamp: Long
 }
 
@@ -81,7 +82,14 @@ data class TodayActivityExtended(
     val steps: Int,
     val calories: Int,
     val distanceCm: Int,
-) : HistoryRecord
+) : HistoryRecord {
+    /** A minute the strap hasn't written: every byte 0xFF, the version too. */
+    val isBlank: Boolean get() = version == BLANK_VERSION
+
+    private companion object {
+        const val BLANK_VERSION = 0xFF
+    }
+}
 
 /** Types 76 and 87: one HR sample per second. */
 data class SecondHeartRate(override val timestamp: Long, val rawHeartRate: Int) : HistoryRecord {

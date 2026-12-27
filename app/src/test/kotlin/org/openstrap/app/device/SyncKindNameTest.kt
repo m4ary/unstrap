@@ -1,23 +1,19 @@
 package org.openstrap.app.device
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Test
-import org.openstrap.protocol.history.HistoryDataType
-import org.openstrap.protocol.history.HistoryTypeSpecs
+import org.openstrap.core.strap.HistoryKind
 
 class SyncKindNameTest {
     @Test fun `a sync step names its data in words, not the protocol's`() {
-        assertEquals("heart rate", syncKindName(HistoryDataType.SEC_HR_V2))
-        assertEquals("blood oxygen", syncKindName(HistoryDataType.SPO2_OSA))
-        assertEquals("heart points", syncKindName(HistoryDataType.PAI))
-        assertEquals("workouts", syncKindName(HistoryDataType.SPORT_SUMMARY))
-        assertEquals("other data", syncKindName(HistoryDataType.ECG))
+        assertEquals("heart rate", syncKindName(HistoryKind.HEART_RATE))
+        assertEquals("blood oxygen", syncKindName(HistoryKind.BLOOD_OXYGEN))
+        assertEquals("heart points", syncKindName(HistoryKind.HEART_POINTS))
+        assertEquals("workouts", syncKindName(HistoryKind.WORKOUTS))
+        assertEquals("other data", syncKindName(HistoryKind.OTHER))
     }
 
-    @Test fun `every type a sync fetches has a name of its own`() {
-        HistoryTypeSpecs.all.filter { it.parser != null }.forEach { spec ->
-            assertNotEquals(spec.type.name, "other data", syncKindName(spec.type))
-        }
+    @Test fun `every kind has a name of its own`() {
+        assertEquals(HistoryKind.entries.size, HistoryKind.entries.map { syncKindName(it) }.toSet().size)
     }
 }
