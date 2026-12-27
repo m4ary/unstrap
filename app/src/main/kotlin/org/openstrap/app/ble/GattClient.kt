@@ -22,10 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.openstrap.core.strap.LinkException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
-open class GattException(message: String) : Exception(message)
+open class GattException(message: String) : LinkException(message)
 
 /**
  * A GATT operation got no callback in time. A plain exception, not `withTimeout`'s cancellation, so a caller that
@@ -255,11 +256,15 @@ class GattClient(
     private fun characteristic(service: UUID, uuid: UUID): BluetoothGattCharacteristic =
         gatt?.getService(service)?.getCharacteristic(uuid) ?: throw GattException("Characteristic $uuid not found")
 
-    suspend fun enableNotifications(service: UUID, uuid: UUID) {
+    suspend fun enableNotifications(service: UUID, uuid: UUID) = setNotifications(service, uuid, on = true)
+
+    suspend fun disableNotifications(service: UUID, uuid: UUID) = setNotifications(service, uuid, on = false)
+
+    private suspend fun setNotifications(service: UUID, uuid: UUID, on: Boolean) {
         val c = characteristic(service, uuid)
-        requireGatt().setCharacteristicNotification(c, true)
+        requireGatt().setCharacteristicNotification(c, on)
         val cccd = c.getDescriptor(CCCD) ?: throw GattException("No CCCD on $uuid")
-        val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        val value = if (on) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
         op<Unit>(Op.DESCRIPTOR, uuid) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 requireGatt().writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS

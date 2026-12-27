@@ -9,14 +9,15 @@ import android.content.Context
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import org.openstrap.core.strap.Advert
+import org.openstrap.core.strap.StrapKinds
+import kotlin.uuid.toKotlinUuid
 
 data class FoundDevice(val address: String, val name: String, val rssi: Int)
 
-/** Names the official app accepts for the Helio Strap (codename "Stuttgart"). */
-val HELIO_STRAP_NAMES = listOf("Amazfit Helio Strap", "Stuttgart")
-
-class BleScanner(private val context: Context) {
-    /** Emits Helio Straps as they're seen. Requires BLUETOOTH_SCAN (see BlePermissions). */
+/** Finds straps of the given [kinds]. */
+class BleScanner(private val context: Context, private val kinds: StrapKinds) {
+    /** Emits straps as they're seen. Requires BLUETOOTH_SCAN (see BlePermissions). */
     @SuppressLint("MissingPermission")
     fun scan(): Flow<FoundDevice> = callbackFlow {
         val scanner = context.getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner
@@ -27,7 +28,8 @@ class BleScanner(private val context: Context) {
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val name = result.scanRecord?.deviceName ?: result.device.name ?: return
-                if (HELIO_STRAP_NAMES.any { name.startsWith(it) }) {
+                val services = result.scanRecord?.serviceUuids.orEmpty().mapTo(HashSet()) { it.uuid.toKotlinUuid() }
+                if (kinds.find(Advert(name, services)) != null) {
                     trySend(FoundDevice(result.device.address, name, result.rssi))
                 }
             }

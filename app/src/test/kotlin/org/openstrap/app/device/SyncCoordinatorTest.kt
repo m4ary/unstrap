@@ -21,9 +21,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openstrap.app.ble.GattClient
-import org.openstrap.app.ble.GattStrapLink
 import org.openstrap.app.data.settings.SettingsStore
 import org.openstrap.app.testing.inMemoryDb
+import org.openstrap.core.strap.Strap
 import org.openstrap.protocol.ChannelSession
 import org.openstrap.protocol.StrapLink
 import org.robolectric.RobolectricTestRunner
@@ -43,7 +43,7 @@ class SyncCoordinatorTest {
     private val now = 1_794_054_000_000L
     private var recording = false
 
-    private val strap = ChannelSession(object : StrapLink {
+    private val channel = ChannelSession(object : StrapLink {
         override val payloadMtu = 20
         override suspend fun writeControl(data: ByteArray) = Unit
         override suspend fun writeData(data: ByteArray) = Unit
@@ -51,10 +51,11 @@ class SyncCoordinatorTest {
         override val dataNotifications = emptyFlow<ByteArray>()
     })
     private val link = object : LiveLink {
-        override val session = strap
+        override val session = channel
         override val gatt: GattClient? = null
-        override val link: GattStrapLink? = null
-        override val activeSession = strap
+        override val strap: Strap? = null
+        override val activeStrap: Strap? = null
+        override val activeSession = channel
     }
     private val syncs = SyncCoordinator(
         context, scope, settings, db.healthDao(), link, MutableStateFlow(false),
@@ -136,7 +137,7 @@ class SyncCoordinatorTest {
 
     @Test
     fun theFirstPingQueuesASyncAndKeepsThePhoneAwakeForIt() = runBlocking {
-        syncs.onPing(strap)
+        syncs.onPing(channel)
         assertTrue(nextLine().startsWith("sync: ping, background sync in "))
         assertTrue(holds.single() in 11_000L..69_000L)
     }

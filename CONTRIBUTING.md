@@ -12,6 +12,7 @@ Open an issue and wait for a reply before you write code for any of these:
 - A new command sent to the strap, or a change to an existing one
 - A new screen, a new card on Today, or a change to how an existing screen looks
 - Removing or renaming something people already use
+- Support for another strap ([adding-a-strap.md](docs/adding-a-strap.md))
 
 Bug fixes, small text fixes and tests can go straight to a pull request.
 
@@ -39,6 +40,7 @@ The strap's protocol was worked out by static analysis and checked on a real str
 - A new strap command needs evidence from a real Helio Strap: the firmware version, the bytes sent and the reply. If you only read it in code, say so and open the PR as a draft.
 - A setting or record the strap might not have must not break the rest. An unknown key or group is skipped, not fatal.
 - Don't add commands to every connect or every refresh without a reason. Each one costs the strap battery.
+- Another strap goes in a module of its own under `straps/` and passes the shared tests. [adding-a-strap.md](docs/adding-a-strap.md) says how.
 
 ## Data
 
@@ -69,7 +71,7 @@ New features start off, or hidden, unless the issue agreed otherwise. Something 
 CI runs these on every pull request. Run them before you push:
 
 ```bash
-./gradlew :protocol:test :app:testDebugUnitTest
+./gradlew :core:jvmTest :protocol:jvmTest :straps:heartrate:jvmTest :app:testDebugUnitTest
 ```
 
 ```bash
@@ -77,7 +79,7 @@ CI runs these on every pull request. Run them before you push:
 ```
 
 ```bash
-./gradlew :app:lintDebug :app:detektDebug :protocol:detektMain
+./gradlew :app:lintDebug :app:detektDebug :core:detektMainJvm :protocol:detektMainJvm :straps:heartrate:detektMainJvm :straps:testing:detektMainJvm
 ```
 
 ```bash

@@ -11,8 +11,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openstrap.app.ble.GattClient
-import org.openstrap.app.ble.GattStrapLink
 import org.openstrap.app.data.settings.CallBuzz
+import org.openstrap.core.strap.Strap
 import org.openstrap.protocol.ChannelSession
 import org.openstrap.protocol.StrapLink
 import org.openstrap.protocol.services.Endpoints
@@ -64,7 +64,8 @@ class CallBuzzStyleTest {
         val link = object : LiveLink {
             override val session = session
             override val gatt: GattClient? = null
-            override val link: GattStrapLink? = null
+            override val strap: Strap? = null
+            override val activeStrap: Strap? = null
             override val activeSession = session
         }
         val updating = MutableStateFlow(false)

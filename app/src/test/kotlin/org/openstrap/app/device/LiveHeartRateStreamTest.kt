@@ -6,7 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.openstrap.app.ble.GattClient
-import org.openstrap.app.ble.GattStrapLink
+import org.openstrap.core.strap.Strap
 import org.openstrap.protocol.ChannelSession
 
 /** Live HR's reasons: the workout and the screen are separate, and a pause with nothing open doesn't wait. */
@@ -14,7 +14,8 @@ class LiveHeartRateStreamTest {
     private val noLink = object : LiveLink {
         override val session: ChannelSession? = null
         override val gatt: GattClient? = null
-        override val link: GattStrapLink? = null
+        override val strap: Strap? = null
+        override val activeStrap: Strap? = null
         override val activeSession: ChannelSession? = null
     }
 
@@ -39,7 +40,7 @@ class LiveHeartRateStreamTest {
         runTest {
             val state = MutableStateFlow<ConnectionState>(ConnectionState.Authenticating)
             val link = object : LiveLink by noLink {
-                override val activeSession: ChannelSession? get() { opens++; return null }
+                override val activeStrap: Strap? get() { opens++; return null }
             }
             val live = LiveHeartRateStream(backgroundScope, link, state, MutableStateFlow(false), {}, clock = { 0L })
             live.setWorkoutActive(true)
