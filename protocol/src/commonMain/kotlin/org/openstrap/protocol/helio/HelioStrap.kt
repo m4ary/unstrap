@@ -17,7 +17,10 @@ import org.openstrap.core.strap.StrapFacts
 import org.openstrap.core.strap.StrapKind
 import org.openstrap.protocol.ChannelSession
 import org.openstrap.protocol.catching
+import org.openstrap.protocol.hex
 import org.openstrap.protocol.services.BatteryInfo
+import org.openstrap.protocol.services.ConnectCodec
+import org.openstrap.protocol.services.DeviceFeatures
 import org.openstrap.protocol.services.Endpoints
 import org.openstrap.protocol.sync.HelioHistory
 import org.openstrap.protocol.toHex
@@ -62,6 +65,8 @@ object HelioKind : StrapKind {
  * One connection to a Helio Strap. Alarms, buzzing, settings, workouts and firmware updates aren't part of the strap
  * contract yet, so the app still reaches them through [session].
  */
+// The contract's own functions, and the few questions only a Helio is asked.
+@Suppress("TooManyFunctions")
 class HelioStrap(
     private val link: BluetoothLink,
     private val key: ByteArray?,
@@ -116,6 +121,40 @@ class HelioStrap(
 
     override val history = HelioHistory(session, link, log)
 
+    /**
+     * What the strap can do (0x0028), into the [session]: the [history] picks what to fetch by it. Asked after [logIn],
+     * where Zepp does.
+     */
+    suspend fun queryFeatures() {
+        if (!session.services.has(DeviceFeatures.ENDPOINT)) return
+        step("device features query") {
+            val r = session.request(DeviceFeatures.ENDPOINT, DeviceFeatures.request, QUERY_TIMEOUT_MS) {
+                it.isNotEmpty() && it.u8(0) == DeviceFeatures.REPLY
+            }
+            val features = DeviceFeatures.parseMessage(r).also { session.features = it }
+            val told = features?.let { "mask ${it.mask.hex(2)} g2 ${it.group2?.toHex()} alg ${it.algorithm}" } ?: "unparsed"
+            log("device features ${r.toHex()} -> $told")
+        }
+    }
+
+    /** Zepp's `nrt.Z`: 0x0015 `01` on every connect, the reply `02 n u16` sets the [channel]'s payload MTU. */
+    suspend fun queryMtu() {
+        if (!session.services.has(Endpoints.CONNECT)) return
+        step("connect params query") {
+            takeMtu(session.request(Endpoints.CONNECT, ConnectCodec.MTU_QUERY, QUERY_TIMEOUT_MS, matches = ::isMtu))
+        }
+    }
+
+    /** The strap changed its payload MTU by itself. Any other message is left alone. */
+    fun takeMtu(message: ByteArray) {
+        if (!isMtu(message)) return
+        val n = message.u8(1) or (message.u8(2) shl BYTE_BITS)
+        if (n in PAYLOAD_MTU) channel.payloadMtu = n
+        log("strap payload mtu=$n")
+    }
+
+    private fun isMtu(message: ByteArray) = message.size > 2 && message.u8(0) == MTU_REPLY
+
     /** A step that may fail without ending the connection. A failed one is logged. */
     private suspend inline fun <T> step(name: String, block: () -> T): T? =
         catching(block).onFailure { log("$name failed: $it") }.getOrNull()
@@ -123,5 +162,9 @@ class HelioStrap(
     private companion object {
         const val VERSION_TIMEOUT_MS = 5_000L
         const val BATTERY_RETRY_MS = 2_000L
+        const val QUERY_TIMEOUT_MS = 5_000L
+        const val MTU_REPLY = 0x02
+        const val BYTE_BITS = 8
+        val PAYLOAD_MTU = 20..244
     }
 }

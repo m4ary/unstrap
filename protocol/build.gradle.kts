@@ -14,6 +14,8 @@ kotlin {
     }
     iosArm64()
     iosSimulatorArm64()
+    // For the Bluetooth test app (bluetooth-test), which runs on a Mac.
+    macosArm64()
 
     compilerOptions {
         // The module is small and clean, so a new warning fails the build here (audit section 10, step 5).
@@ -40,7 +42,7 @@ kotlin {
 }
 
 // Same rules as :app (config/detekt.yml). Old findings live in detekt-baseline-mainJvm.xml, read by detektMainJvm, the
-// type resolved run over commonMain and jvmMain. detektIosMainSourceSet covers the iPhone code and has no baseline.
+// type resolved run over commonMain and jvmMain. detektAppleMainSourceSet covers the iPhone and Mac code and has no baseline.
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt.yml"))

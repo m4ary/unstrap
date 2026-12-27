@@ -60,4 +60,20 @@ class AuthHandshakeTest {
         // The `<cmd+1>` form isn't an auth reply (02 §7); it must not satisfy a wait for one.
         kotlin.test.assertNull(Auth.stripReply(4, byteArrayOf(5, 1, 9)))
     }
+
+    /**
+     * A whole login against answers worked out apart from this code (a Python B-163 and OpenSSL's AES), so it is checked
+     * on an iPhone's build too, where Bouncy Castle doesn't run.
+     */
+    @Test
+    fun aLoginMatchesAnswersFromElsewhere() {
+        val key = "3c4a6f0e9b1d22e7a8c5f01b6d9e4a77".hexToBytes()
+        val hs = AuthHandshake(key) { size -> ByteArray(size) { (it * 37 + 5).toByte() } }
+        val phonePublic = "d48b04be84b81c9c53e4ea9195dc8f94f35293ee02000000" + "b45f2c8aa067a51024dde3105867b8429788b54a01000000"
+        assertContentEquals("04020002$phonePublic".hexToBytes(), hs.step1Request)
+        val strapPublic = "4c41a2312fe809da1f8f8f5020410da8c340df2f06000000" + "e3e702ba4776a248a4cbefaabaea00adcb4a064205000000"
+        val proof = hs.handleStep1Reply("010714212e3b4855626f7c8996a3b0bdca$strapPublic".hexToBytes())
+        assertContentEquals("056123040f9303e02b943cd80a82f607be0df6a2307c6f1dd6bee920d788e90027".hexToBytes(), proof)
+        assertContentEquals("94a92f3d7f5aa0c4784fd339689e4a77".hexToBytes(), hs.handleStep2Reply(byteArrayOf(1)).sessionKey)
+    }
 }

@@ -84,7 +84,7 @@ class CopyPunctuationTest {
     private val sharedRoots: List<File> = SourceTree.module.parentFile.let { repo ->
         val straps = File(repo, "straps").listFiles { f: File -> f.isDirectory }.orEmpty().sortedBy { it.name }
         (listOf(File(repo, "core"), File(repo, "protocol")) + straps)
-            .flatMap { module -> listOf("commonMain", "jvmMain", "iosMain").map { File(module, "src/$it/kotlin/org/openstrap") } }
+            .flatMap { module -> listOf("commonMain", "jvmMain", "appleMain").map { File(module, "src/$it/kotlin/org/openstrap") } }
     }
 
     @Test fun `no string in the app or the shared code joins a range with a dash or uses an em dash`() {

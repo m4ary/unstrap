@@ -2,7 +2,7 @@ package org.openstrap.protocol
 
 /*
  * The few things the protocol needs from the phone's own system libraries. The JVM side (Android) is in jvmMain,
- * the iPhone side in iosMain. Everything else in this module is plain Kotlin and runs the same on both.
+ * the iPhone side in appleMain. Everything else in this module is plain Kotlin and runs the same on both.
  */
 
 /** [size] bytes from the platform's secure random source. */

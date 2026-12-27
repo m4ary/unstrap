@@ -159,4 +159,15 @@ class HelioStrapTest : StrapContractTest() {
     fun bothNamesOfTheStrapAreKnown() {
         assertEquals(listOf(true, true, false), listOf("Amazfit Helio Strap 2", "Stuttgart", "Amazfit Band 7").map { kind.recognises(Advert(it)) })
     }
+
+    /** The strap's own number goes into the channel, unless it is one no Bluetooth link can carry. */
+    @Test
+    fun theStrapSetsTheLengthOfAWrite() {
+        val strap = HelioStrap(HelioBench().link, key = null)
+        assertEquals(20, strap.channel.payloadMtu)
+        strap.takeMtu("02 f4 00".hexToBytes())
+        assertEquals(244, strap.channel.payloadMtu)
+        for (other in listOf("02 00 04", "02 05 00", "03", "02 40", "04 40 00")) strap.takeMtu(other.hexToBytes())
+        assertEquals(244, strap.channel.payloadMtu)
+    }
 }

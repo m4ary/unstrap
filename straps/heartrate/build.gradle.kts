@@ -14,6 +14,8 @@ kotlin {
     }
     iosArm64()
     iosSimulatorArm64()
+    // For the Bluetooth test app (bluetooth-test), which runs on a Mac.
+    macosArm64()
 
     compilerOptions {
         allWarningsAsErrors.set(true)

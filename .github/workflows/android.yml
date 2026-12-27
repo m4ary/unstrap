@@ -96,7 +96,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Shared tests on an iPhone simulator
-        run: ./gradlew :core:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test :straps:heartrate:iosSimulatorArm64Test :protocol:detektIosMainSourceSet
+        run: ./gradlew :core:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test :straps:heartrate:iosSimulatorArm64Test :protocol:detektAppleMainSourceSet :bluetooth-test:detektAppleMainSourceSet :bluetooth-test:compileKotlinIosArm64
 
       - uses: actions/upload-artifact@v7
         if: failure()

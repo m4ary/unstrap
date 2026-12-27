@@ -172,36 +172,14 @@ class StrapManager(
         readBattery(strap)
         val deviceInformation = queryDeviceInformation(s)
         readDeviceInfo(client, strap, deviceInformation)
-        queryFeatures(s)
-        queryMtu(strap)
-    }
-
-    /** Zepp's `nrt.Z`: 0x0015 `01` on every connect, the reply `02 n u16` sets the link's payload MTU. */
-    private suspend fun queryMtu(strap: HelioStrap) {
-        val l = strap.channel
-        val s = strap.session
-        if (!s.services.has(Endpoints.CONNECT)) return
-        step("connect params query") {
-            val r = s.request(Endpoints.CONNECT, ConnectCodec.MTU_QUERY, 5_000) { it.size >= 3 && it.u8(0) == MTU_PUSH }
-            val n = r.u8(1) or (r.u8(2) shl 8)
-            if (n + 3 in 23..247) l.payloadMtu = n
-            log("strap payload mtu=$n")
-        }
+        strap.queryFeatures()
+        strap.queryMtu()
     }
 
     /** The strap's payload MTU when it changes later (`02 n u16`, unsolicited). Ends with the connection. */
     private fun CoroutineScope.watchMtu(strap: HelioStrap) = launch {
-        val l = strap.channel
         val s = strap.session
-        if (!s.services.has(Endpoints.CONNECT)) return@launch
-        launch {
-            s.messagesFor(Endpoints.CONNECT).collect { r ->
-                if (r.size < 3 || r.u8(0) != MTU_PUSH) return@collect
-                val n = r.u8(1) or (r.u8(2) shl 8)
-                if (n + 3 in 23..247) l.payloadMtu = n
-                log("strap payload mtu=$n")
-            }
-        }
+        if (s.services.has(Endpoints.CONNECT)) s.messagesFor(Endpoints.CONNECT).collect(strap::takeMtu)
     }
 
     /** The settings protocol version decides how query replies are framed (03 §3.6), so learn it first. */
@@ -233,17 +211,6 @@ class StrapManager(
             }
         }
         return deviceInformation
-    }
-
-    /** Runtime feature bitmap: history gates on it (01 §3). Nobody has seen the strap's reply yet, so log it raw. */
-    private suspend fun queryFeatures(s: ChannelSession) {
-        if (s.services.has(DeviceFeatures.ENDPOINT)) {
-            step("device features query") {
-                val r = s.request(DeviceFeatures.ENDPOINT, DeviceFeatures.request, 5_000) { it.isNotEmpty() && it.u8(0) == DeviceFeatures.REPLY }
-                s.features = DeviceFeatures.parseMessage(r)
-                log("device features ${r.toHex()} -> ${s.features?.let { "mask %02x g2 %s alg %s".format(it.mask, it.group2?.toHex(), it.algorithm) } ?: "unparsed"}")
-            }
-        }
     }
 
     /** Firmware, hardware and serial from the device information service, into [info]. */
@@ -788,7 +755,6 @@ class StrapManager(
     }
 
     private companion object {
-        const val MTU_PUSH = 0x02
         const val STEPS_NOTIFY_REPLY = 0x06
         const val STEPS_DEBOUNCE_MS = StepsNotify.DEBOUNCE_MS
         const val SENT_PROFILE = "profile_crc"
