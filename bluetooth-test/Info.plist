@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>BluetoothTest</string>
+    <key>CFBundleIdentifier</key><string>local.unstrap.bluetoothtest</string>
+    <key>CFBundleName</key><string>unstrap Bluetooth test</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Finds your Helio Strap and connects to it, to test the link before the iPhone app is built.</string>
+</dict>
+</plist>
