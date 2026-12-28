@@ -212,8 +212,8 @@ class WorkoutSession(
     val zoneSeconds: StateFlow<List<Int>> = _zoneSeconds
     private var lastReading: Pair<Long, Int>? = null
 
-    /** The whole workout's heart rate for the live chart, thinned ([org.openstrap.app.data.HeartTrace]). */
-    private val trace = org.openstrap.app.data.HeartTrace()
+    /** The whole workout's heart rate for the live chart, thinned ([org.openstrap.core.scores.HeartTrace]). */
+    private val trace = org.openstrap.core.scores.HeartTrace()
     private val _heartLine = MutableStateFlow<List<Pair<Long, Int?>>>(emptyList())
     val heartLine: StateFlow<List<Pair<Long, Int?>>> = _heartLine
 

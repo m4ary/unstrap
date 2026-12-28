@@ -222,9 +222,9 @@ class DayViewModelUiStateTest {
         fun night(morning: LocalDate) = org.openstrap.app.data.SleepNight(morning, SleepSession(0, 8 * 3600, lightMinutes = 420))
         repo.changed = flowOf(Unit)
         repo.result = { d ->
-            val day = org.openstrap.app.data.Activity.Day(
-                0, org.openstrap.app.data.Activity.Mvpa(0, 0, 0), 0, null, 8000,
-                byDay = mapOf(d to org.openstrap.app.data.Activity.Mvpa(10, 5, 0), d.minusDays(1) to org.openstrap.app.data.Activity.Mvpa(30, 0, 0)),
+            val day = org.openstrap.app.data.ActivityDay(
+                0, org.openstrap.core.scores.Activity.Mvpa(0, 0, 0), 0, null, 8000,
+                byDay = mapOf(d to org.openstrap.core.scores.Activity.Mvpa(10, 5, 0), d.minusDays(1) to org.openstrap.core.scores.Activity.Mvpa(30, 0, 0)),
             )
             org.openstrap.app.data.RecoveryResult(
                 d, org.openstrap.app.data.Recovery.Readiness(null, emptyList(), 30, false, emptyList(), false),

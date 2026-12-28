@@ -9,6 +9,8 @@ import org.openstrap.app.data.db.restingHrIn
 import org.openstrap.app.data.db.strapReadinessIn
 import org.openstrap.app.data.settings.UserProfile
 import org.openstrap.app.i18n.Strings
+import org.openstrap.core.scores.Activity
+import org.openstrap.core.scores.Stats
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -50,7 +52,7 @@ data class RecoveryResult(
     /** True when max HR is the user's own tested value. */
     val maxHrTested: Boolean = false,
     /** Steps, MVPA and distance for [date]. */
-    val activity: Activity.Day? = null,
+    val activity: ActivityDay? = null,
     /** Energy expenditure for [date]; null without weight, height and age. */
     val calories: EnergyExpenditure.Day? = null,
     /** Non-exercise VO2max (Jurca 2005), recomputed weekly; or why it's withheld. */
@@ -500,7 +502,7 @@ class RecoveryEngine(private val dao: HealthDao) {
      * Activity: MVPA from cadence, then heart rate, over the 7 days ending on the selected one. Worked out for the
      * 14 days ending on it, the same way each day, so the week story can tell last week's days.
      */
-    private fun activity(span: Span, reads: Reads, base: Basis, profile: UserProfile): Activity.Day {
+    private fun activity(span: Span, reads: Reads, base: Basis, profile: UserProfile): ActivityDay {
         val date = span.date
         val zone = span.zone
         val to = span.to
@@ -523,7 +525,7 @@ class RecoveryEngine(private val dao: HealthDao) {
         val dayMvpa = activityDays.map { Activity.mvpa(it) }
         val weekMvpa = dayMvpa.takeLast(7)
         val todayMinutes = activityDays.last()
-        return Activity.Day(
+        return ActivityDay(
             steps = todayMinutes.sumOf { it.steps },
             mvpa = weekMvpa.last(),
             weekEquivalent = weekMvpa.sumOf { it.equivalent },

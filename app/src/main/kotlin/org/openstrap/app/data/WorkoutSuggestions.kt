@@ -1,5 +1,7 @@
 package org.openstrap.app.data
 
+import org.openstrap.core.scores.Activity
+
 /**
  * Workouts nobody started, found in the strap's heart rate after a sync: any awake stretch of at least
  * [MIN_MINUTES] minutes at [MIN_HRR] of heart-rate reserve or more, the rule [Activity.mvpa] counts as

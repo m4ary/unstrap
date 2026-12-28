@@ -1,4 +1,6 @@
-package org.openstrap.app.data
+package org.openstrap.core.scores
+
+import kotlin.math.roundToInt
 
 /**
  * The whole workout's heart rate, thinned as it comes in for the live chart: readings are averaged over steps of
@@ -64,7 +66,7 @@ class HeartTrace {
             }
             val now = latest
             out += if (i == steps.lastIndex && now != null) now
-            else s.times / s.count to Math.round(s.sum.toDouble() / s.count).toInt()
+            else s.times / s.count to (s.sum.toDouble() / s.count).roundToInt()
             before = s
         }
         return out

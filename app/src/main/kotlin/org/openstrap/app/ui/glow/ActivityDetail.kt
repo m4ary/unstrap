@@ -39,7 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.openstrap.app.R
-import org.openstrap.app.data.Activity
+import org.openstrap.core.scores.Activity
 import org.openstrap.app.ui.glow.pictures.CountdownRing
 import org.openstrap.app.i18n.Strings
 import org.openstrap.app.data.DailyMetric

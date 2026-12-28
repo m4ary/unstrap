@@ -90,7 +90,7 @@ fun GlowWorkoutLiveScreen(
     /** Rounds: Skip, Skip rest, Done or Start rounds; and +10 s on a rest. */
     onSkip: () -> Unit = {},
     onAddRest: () -> Unit = {},
-    /** The whole workout's heart rate, thinned, for the chart ([org.openstrap.app.data.HeartTrace]). */
+    /** The whole workout's heart rate, thinned, for the chart ([org.openstrap.core.scores.HeartTrace]). */
     heartLine: FixedList<Pair<Long, Int?>> = FixedList(emptyList()),
 ) {
     // Kept across the once-a-second recompositions, so what takes the controls can skip them.

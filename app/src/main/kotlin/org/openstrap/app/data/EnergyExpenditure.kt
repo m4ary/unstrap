@@ -1,6 +1,7 @@
 package org.openstrap.app.data
 
 import org.openstrap.app.data.settings.UserProfile
+import org.openstrap.core.scores.Activity
 
 /**
  * Daily energy expenditure, minute by minute, anchored on the user's own BMR (docs/algorithms/evidence-review.md,

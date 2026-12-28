@@ -32,7 +32,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.openstrap.app.data.settings.CallBuzz
-import org.openstrap.app.data.Activity
+import org.openstrap.core.scores.Activity
 import org.openstrap.app.data.HeartZones
 import org.openstrap.app.data.db.ActivityMinute
 import org.openstrap.app.data.MaxHeartRates

@@ -80,7 +80,7 @@ private fun ActivityScoreRow(
         Score.ActiveMinutes -> ScoreRow(
             score, ActivityLime, a?.weekEquivalent?.toString(),
             a?.let {
-                org.openstrap.app.presentation.TabCopy.activeMinutes(it.weekEquivalent, org.openstrap.app.data.Activity.MVPA_WEEKLY_TARGET)
+                org.openstrap.app.presentation.TabCopy.activeMinutes(it.weekEquivalent, org.openstrap.core.scores.Activity.MVPA_WEEKLY_TARGET)
             } ?: NO_VALUE,
             divider, onOpen,
         )

@@ -1,15 +1,16 @@
-package org.openstrap.app.data
+package org.openstrap.core.scores
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
-import org.openstrap.app.data.Activity.Minute
+import org.openstrap.core.scores.Activity.Minute
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ActivityTest {
     private fun minutes(vararg steps: Int, hrr: Float? = null, start: Int = 0) =
         steps.mapIndexed { i, s -> Minute((start + i) * 60L, s, hrr) }
 
-    @Test fun `cadence minutes count only in runs of two`() {
+    @Test
+    fun cadenceMinutesCountOnlyInRunsOfTwo() {
         // 110, 90, 110, 120, 135, 140, 60: the lone first 110 doesn't count; the run of four does.
         val m = Activity.mvpa(minutes(110, 90, 110, 120, 135, 140, 60))
         assertEquals(2, m.moderateMinutes)
@@ -18,12 +19,14 @@ class ActivityTest {
         assertEquals(0, m.fromHeartRate)
     }
 
-    @Test fun `a gap in the minutes breaks a run`() {
+    @Test
+    fun aGapInTheMinutesBreaksARun() {
         val m = Activity.mvpa(listOf(Minute(0, 110, null), Minute(120, 110, null)))
         assertEquals(0, m.moderateMinutes)
     }
 
-    @Test fun `heart rate counts effort without steps after five minutes, never twice`() {
+    @Test
+    fun heartRateCountsEffortWithoutStepsAfterFiveMinutesNeverTwice() {
         // 12 minutes of cycling at 50 % of reserve with no steps: moderate, from HR.
         val bike = Activity.mvpa(minutes(*IntArray(12), hrr = 0.5f))
         assertEquals(12, bike.moderateMinutes)
@@ -41,13 +44,15 @@ class ActivityTest {
         assertEquals(0, Activity.mvpa(minutes(*IntArray(12), hrr = 0.5f).map { it.copy(asleep = true) }).moderateMinutes)
     }
 
-    @Test fun `moderate cadence is 100 at every age`() {
+    @Test
+    fun moderateCadenceIs100AtEveryAge() {
         assertEquals(100, Activity.MODERATE_CADENCE)
         assertEquals(3, Activity.mvpa(minutes(102, 102, 102)).moderateMinutes)
         assertEquals(0, Activity.mvpa(minutes(99, 99, 99)).moderateMinutes)
     }
 
-    @Test fun `step length rises from walking to running`() {
+    @Test
+    fun stepLengthRisesFromWalkingToRunning() {
         assertEquals(0.414f * 1.8f, Activity.stepLength(100, 180), 1e-4f)
         assertEquals((0.414f + 0.018f) * 1.8f, Activity.stepLength(125, 180), 1e-4f)
         assertEquals(0.45f * 1.8f, Activity.stepLength(150, 180), 1e-4f)
@@ -55,7 +60,8 @@ class ActivityTest {
         assertNull(Activity.distanceMeters(minutes(100), null))
     }
 
-    @Test fun `step goal by age`() {
+    @Test
+    fun stepGoalByAge() {
         assertEquals(7_000, Activity.defaultStepGoal(65))
         assertEquals(8_000, Activity.defaultStepGoal(40))
         assertEquals(8_000, Activity.defaultStepGoal(null))
