@@ -1,7 +1,8 @@
 package org.openstrap.app.device
 
+import kotlinx.datetime.toJavaLocalDate
 import org.openstrap.app.data.DayKey
-import org.openstrap.app.data.Days
+import org.openstrap.app.data.Recovery
 import org.openstrap.app.data.Workouts
 import org.openstrap.app.data.db.ActivityExtendedMinute
 import org.openstrap.app.data.db.ActivityMinute
@@ -25,42 +26,44 @@ import org.openstrap.app.data.db.SleepSpo2Sample
 import org.openstrap.app.data.db.SleepStage
 import org.openstrap.app.data.db.Spo2Sample
 import org.openstrap.app.data.db.SportEffectRow
+import org.openstrap.app.data.db.StrapReadinessRow
 import org.openstrap.app.data.db.Workout
 import org.openstrap.app.data.db.WorkoutHeartRate
-import org.openstrap.protocol.history.ActivitySample
+import org.openstrap.core.strap.BloodOxygenRecord
+import org.openstrap.core.strap.BreathingRateRecord
+import org.openstrap.core.strap.HeartRateRecord
+import org.openstrap.core.strap.HrvMeasure
+import org.openstrap.core.strap.HrvRecord
+import org.openstrap.core.strap.MinuteRecord
+import org.openstrap.core.strap.RestingHeartRateRecord
+import org.openstrap.core.strap.SkinTemperatureRecord
+import org.openstrap.core.strap.Sleep
+import org.openstrap.core.strap.SleepDayRecord
+import org.openstrap.core.strap.SleepStageKind
+import org.openstrap.core.strap.StrapRecord
 import org.openstrap.protocol.history.DailyMaxHeartRate
 import org.openstrap.protocol.history.HeartRateSentinel
 import org.openstrap.protocol.history.HistoryDataType
-import org.openstrap.protocol.history.HistoryRecord
-import org.openstrap.protocol.history.HrvRmssd
-import org.openstrap.protocol.history.HrvSdnn
 import org.openstrap.protocol.history.OsaResult
 import org.openstrap.protocol.history.PaiRecord
+import org.openstrap.protocol.history.RawHistoryRecord
 import org.openstrap.protocol.history.RecoveryHeartRate
 import org.openstrap.protocol.history.RestHrRealtime
-import org.openstrap.protocol.history.SecondHeartRate
-import org.openstrap.protocol.history.SkinTemperatureSample
-import org.openstrap.protocol.history.SleepBreathRate
 import org.openstrap.protocol.history.SleepRespiratoryEvent
-import org.openstrap.protocol.history.SleepResult
 import org.openstrap.protocol.history.SleepSpO2Sample
-import org.openstrap.protocol.history.SleepStageCodes
-import org.openstrap.protocol.history.SleepStageType
 import org.openstrap.protocol.history.SpO2OsaEvent
-import org.openstrap.protocol.history.SpO2Reading
-import org.openstrap.protocol.history.SpotHeartRate
 import org.openstrap.protocol.history.SportEffect
 import org.openstrap.protocol.history.TodayActivityExtended
 import org.openstrap.protocol.history.WorkoutDetail
 import org.openstrap.protocol.history.WorkoutSummary
+import org.openstrap.protocol.services.StrapReadiness
 import java.time.LocalDate
 import java.time.ZoneId
 import org.openstrap.app.data.db.StressSample as DbStress
-import org.openstrap.protocol.history.RestingHeartRate as StrapRestingHr
 import org.openstrap.protocol.history.StressSample as StrapStress
 
 /**
- * Turns the records [HistorySync] fetched into rows and writes them. It holds no sync state: the caller runs
+ * Turns the records a strap handed over into rows and writes them. It holds no sync state: the caller runs
  * [store] inside the transaction it wants.
  */
 internal class HistoryStore(
@@ -91,6 +94,7 @@ internal class HistoryStore(
         val recoveryHr = mutableListOf<RecoveryHeartRateRow>()
         val extended = mutableListOf<ActivityExtendedMinute>()
         val raw = mutableListOf<RawRecord>()
+        val readiness = mutableListOf<StrapReadinessRow>()
     }
 
     /**
@@ -115,7 +119,7 @@ internal class HistoryStore(
         return strap + dao.appWorkoutsOnce(from, end).map { Workouts.phoneRange(it, now) }
     }
 
-    internal suspend fun store(received: List<HistoryRecord>, partMinute: Long? = null) {
+    internal suspend fun store(received: List<StrapRecord>, partMinute: Long? = null) {
         val deleted = if (received.any { it is WorkoutSummary || it is WorkoutDetail || it is SportEffect || it is RecoveryHeartRate }) {
             dao.deletedWorkoutsAll()
         } else emptyList()
@@ -130,21 +134,20 @@ internal class HistoryStore(
         val records = if (unowned.isEmpty()) kept else kept.filter { it !is SportEffect || it.timestamp !in unowned }
         val b = Batch()
         for (r in records) when (r) {
-            is ActivitySample -> collectActivity(r, b)
-            is SecondHeartRate -> collectSecondHr(r, b)
-            is SpotHeartRate -> collectSpotHr(r, b)
-            is SpO2Reading -> collectSpo2(r, b)
+            is MinuteRecord -> b.activity += ActivityMinute(r.time, r.steps, r.movement, r.state, r.heartRate)
+            is HeartRateRecord -> collectHeartRate(r, b)
+            is BloodOxygenRecord -> b.spo2 += Spo2Sample(r.time, r.percent)
+            is HrvRecord -> collectHrv(r, b)
+            is RestingHeartRateRecord -> b.resting += RestingHeartRate(dayOf(r.time), r.bpm)
+            is SleepDayRecord -> storeSleep(r)
+            is SkinTemperatureRecord -> b.skin += SkinTemperature(r.time, r.celsius)
+            is BreathingRateRecord -> b.breath += BreathRate(r.time, r.perMinute)
+            // The Helio's own, kept under its name.
             is StrapStress -> collectStress(r, b)
-            is HrvRmssd -> collectHrv(r, b)
-            is HrvSdnn -> collectHrvSdnn(r, b)
             is WorkoutSummary -> b.workouts += workoutRow(r)
             is WorkoutDetail -> replaceWorkoutDetail(r)
             is SportEffect -> collectSportEffect(r, b)
-            is StrapRestingHr -> collectRestingHr(r, b)
             is RestHrRealtime -> collectRestHrRealtime(r, b)
-            is SleepResult -> storeSleep(r)
-            is SkinTemperatureSample -> collectSkin(r, b)
-            is SleepBreathRate -> collectBreath(r, b)
             is PaiRecord -> collectPai(r, b)
             is SleepSpO2Sample -> collectSleepSpo2(r, b)
             is SpO2OsaEvent -> collectOsaEvent(r, b)
@@ -152,40 +155,29 @@ internal class HistoryStore(
             is DailyMaxHeartRate -> collectDailyMaxHr(r, b)
             is RecoveryHeartRate -> collectRecoveryHr(r, b)
             is TodayActivityExtended -> collectActivityExtended(r, b)
+            is StrapReadiness -> collectReadiness(r, b)
             is SleepRespiratoryEvent -> b.raw += RawRecord(HistoryDataType.SLEEP_RESPIRATORY_RATE_EVENT.code, r.timestamp, r.raw)
-            is org.openstrap.protocol.history.RawHistoryRecord -> b.raw += RawRecord(r.code, r.timestamp, r.raw)
+            is RawHistoryRecord -> b.raw += RawRecord(r.code, r.timestamp, r.raw)
             else -> Unit
         }
         write(b, partMinute)
     }
 
-    private fun collectActivity(r: ActivitySample, b: Batch) {
-        if (!r.isBlank) b.activity += ActivityMinute(r.timestamp, r.steps, r.intensity, r.mode, r.heartRate)
-    }
-
     // Per-second HR is averaged per minute to keep the database small.
-    private fun collectSecondHr(r: SecondHeartRate, b: Batch) {
-        r.heartRate?.let { b.perSecond.getOrPut(r.timestamp / 60 * 60) { mutableListOf() } += it }
+    private fun collectHeartRate(r: HeartRateRecord, b: Batch) {
+        if (r.spot) b.hr += HeartRateSample(r.time, r.bpm)
+        else b.perSecond.getOrPut(r.time / 60 * 60) { mutableListOf() } += r.bpm
     }
 
-    private fun collectSpotHr(r: SpotHeartRate, b: Batch) {
-        r.heartRate?.let { b.hr += HeartRateSample(r.timestamp, it) }
-    }
-
-    private fun collectSpo2(r: SpO2Reading, b: Batch) {
-        if (r.isPlausible) b.spo2 += Spo2Sample(r.timestamp, r.spo2)
+    private fun collectHrv(r: HrvRecord, b: Batch) {
+        when (r.measure) {
+            HrvMeasure.RMSSD -> b.hrv += HrvSample(r.time, r.ms.toInt())
+            HrvMeasure.SDNN -> b.sdnn += HrvSdnnSample(r.time, r.ms.toFloat())
+        }
     }
 
     private fun collectStress(r: StrapStress, b: Batch) {
         if (!r.isLikelyGap) b.stress += DbStress(r.timestamp, r.stress)
-    }
-
-    private fun collectHrv(r: HrvRmssd, b: Batch) {
-        if (r.rmssd > 0) b.hrv += HrvSample(r.timestamp, r.rmssd)
-    }
-
-    private fun collectHrvSdnn(r: HrvSdnn, b: Batch) {
-        if (r.sdnnMs in 1.0..400.0) b.sdnn += HrvSdnnSample(r.timestamp, r.sdnnMs.toFloat())
     }
 
     private suspend fun replaceWorkoutDetail(r: WorkoutDetail) {
@@ -202,21 +194,9 @@ internal class HistoryStore(
         )
     }
 
-    private fun collectRestingHr(r: StrapRestingHr, b: Batch) {
-        if (r.heartRate in 30..120) b.resting += RestingHeartRate(dayOf(r.timestamp), r.heartRate)
-    }
-
     // A realtime value (86) must not replace the strap's daily resting HR (58) for the same day.
     private fun collectRestHrRealtime(r: RestHrRealtime, b: Batch) {
         if (r.realtimeRestHr in 30..120) b.restingIfMissing += RestingHeartRate(dayOf(r.timestamp), r.realtimeRestHr)
-    }
-
-    private fun collectSkin(r: SkinTemperatureSample, b: Batch) {
-        r.skinCelsius?.let { b.skin += SkinTemperature(r.timestamp, it) }
-    }
-
-    private fun collectBreath(r: SleepBreathRate, b: Batch) {
-        if (r.breathRate in 4..40) b.breath += BreathRate(r.timestamp, r.breathRate)
     }
 
     private fun collectPai(r: PaiRecord, b: Batch) {
@@ -253,12 +233,34 @@ internal class HistoryStore(
         if (r.samples.isNotEmpty()) b.recoveryHr += RecoveryHeartRateRow(r.trackId, r.samples.map { it.toByte() }.toByteArray())
     }
 
-    // A record of 0xFF bytes is buffer padding, not a minute (keepable drops it already).
+    // A record of 0xFF bytes is buffer padding, not a minute (the sync drops it already).
     private fun collectActivityExtended(r: TodayActivityExtended, b: Batch) {
-        if (!HistorySync.isBlank(r)) b.extended += ActivityExtendedMinute(
+        if (!r.isBlank) b.extended += ActivityExtendedMinute(
             r.timestamp, r.floorCount, r.runDuration, r.fatBurnDuration, r.standDuration, r.walkDuration, r.sitDuration,
             r.steps, r.calories, r.distanceCm,
         )
+    }
+
+    // The strap's day is its local midnight, taken as its date in the phone's zone, as the strap keeps the phone's.
+    private fun collectReadiness(r: StrapReadiness, b: Batch) {
+        if (r.score != null) b.readiness += StrapReadinessRow(
+            DayKey.fromLegacy(r.day, zone), r.updatedAt, r.score, r.hrvScore, r.restingHrScore,
+            r.skinTemperatureScore, r.breathingScore, r.sleepHrv, r.sleepRestingHr, r.algorithmVersion,
+        )
+    }
+
+    /**
+     * [rows] without the days whose saved score is the strap's own and whose new one is from Zepp's phone code. Zepp
+     * writes its score over the strap's, and the two combine the parts differently ([Recovery.softMinK]), so the
+     * strap's stays (#120).
+     */
+    private suspend fun withoutZeppRewrites(rows: List<StrapReadinessRow>): List<StrapReadinessRow> {
+        val zepp = rows.filter { it.algorithmVersion == Recovery.ZEPP_ALGORITHM_VERSION }
+        if (zepp.isEmpty()) return rows
+        val own = dao.strapReadinessOnce(zepp.minOf { it.day }, zepp.maxOf { it.day })
+            .filter { it.score != null && it.algorithmVersion != Recovery.ZEPP_ALGORITHM_VERSION }
+            .mapTo(HashSet()) { it.day }
+        return rows.filterNot { it.algorithmVersion == Recovery.ZEPP_ALGORITHM_VERSION && it.day in own }
     }
 
     /** Writes the collected rows, one insert per kind, in a fixed order. */
@@ -289,78 +291,37 @@ internal class HistoryStore(
         if (b.recoveryHr.isNotEmpty()) dao.insertRecoveryHeartRate(b.recoveryHr)
         if (b.extended.isNotEmpty()) dao.insertActivityExtended(b.extended)
         if (b.raw.isNotEmpty()) dao.insertRawRecords(b.raw)
+        withoutZeppRewrites(b.readiness).takeIf { it.isNotEmpty() }?.let { dao.insertStrapReadiness(it) }
     }
 
     /**
-     * Stores a day's sleep result (02 §3.3): the main sleep with the strap's own score and totals, and each
-     * nap. The strap re-sends a day as it updates it, so the day's earlier version is replaced.
+     * Stores a day's sleep: the night, and each nap. The strap re-sends a day as it updates it, so the day's earlier
+     * version is replaced. The newest copy of a day replaces its naps, including when it has none.
      */
-    private suspend fun storeSleep(r: SleepResult) {
-        // The strap's day for the result (02 §3.3), stored as its date ([DayKey]). Its times stay moments from r.day.
-        val day = Days.date(r.day(zone), zone)
-        var mainWindow: Pair<Long, Long>? = null
-        // Every stage the count covers is real; Zepp shows one with an unknown code as light sleep (04 §3.5).
-        val main = r.mainStages.filter { it.stop >= it.start }
-        main.filter { it.rawType !in SleepStageCodes.VALID }.takeIf { it.isNotEmpty() }
-            ?.let { log("history: ${it.size} sleep stages with unknown codes ${it.map { s -> s.rawType }.toSet()}, counted as light") }
-        if (main.isNotEmpty()) {
-            val start = r.resolveTime(main.first().start, zone)
-            val end = r.resolveTime(r.mainSleepEndFixed.takeIf { it > main.first().start } ?: main.last().stop + 1, zone)
-            if (end <= start || end - start > 20 * 3600) {
-                log("history: implausible sleep window $start..$end, skipped")
-            } else {
-                mainWindow = start to end
-                val session = SleepSession(
-                    start, end, DayKey.of(day), nap = false,
-                    score = r.sleepScore.takeIf { it in 1..100 },
-                    averageHeartRate = HeartRateSentinel.valid(r.averageHeartRate),
-                    deepMinutes = r.deepSleepLength, lightMinutes = r.lightSleepLength,
-                    remMinutes = r.remSleepLength.takeIf { r.isRemSupported }, awakeMinutes = r.wakeLength,
-                    wakeCount = r.wakeCount,
-                )
-                dao.replaceSleepDay(day, nap = false, listOf(session), main.map { stage(it, start, r) })
-            }
-        }
-        // The newest copy of a day replaces its naps, including when it has none: the strap can report a stretch
-        // of broken night sleep as a nap and later fold it into the main sleep. The empty record the strap writes
-        // at midnight doesn't claim nap support, so it leaves them alone.
-        if (!r.isShortSleepSupported) return
-        val stages = r.shortStages.map { stage(it, 0, r) }.filter { it.end > it.start }.sortedBy { it.start }
-        val naps = mutableListOf<SleepSession>()
-        val napStages = mutableListOf<SleepStage>()
-        for ((start, end) in napWindows(r, stages)) {
-            if (mainWindow != null && start < mainWindow.second && end > mainWindow.first) continue
-            naps += SleepSession(start, end, DayKey.of(day), nap = true)
-            napStages += stages.filter { it.start >= start && it.end <= end }.map { it.copy(sessionStart = start) }
-        }
-        dao.replaceSleepDay(day, nap = true, naps, napStages)
+    private suspend fun storeSleep(r: SleepDayRecord) {
+        val day = r.day.toJavaLocalDate()
+        r.night?.let { dao.replaceSleepDay(day, nap = false, listOf(session(it, day, nap = false)), stages(it)) }
+        r.naps?.let { naps -> dao.replaceSleepDay(day, nap = true, naps.map { session(it, day, nap = true) }, naps.flatMap(::stages)) }
     }
 
-    /** One window per nap: the strap's nap list when it gives one, otherwise runs of back-to-back nap stages. */
-    private fun napWindows(r: SleepResult, stages: List<SleepStage>): List<Pair<Long, Long>> {
-        val listed = r.shortSleeps.map { r.resolveTime(it.start, zone) to r.resolveTime(it.stop + 1, zone) }.filter { it.second > it.first }
-        if (listed.isNotEmpty()) return listed
-        val runs = mutableListOf<Pair<Long, Long>>()
-        for (s in stages) {
-            val last = runs.lastOrNull()
-            if (last != null && s.start <= last.second) runs[runs.size - 1] = last.first to maxOf(last.second, s.end)
-            else runs += s.start to s.end
-        }
-        return runs
-    }
-
-    /** A stage's stop is the last minute it covers (the next stage starts at stop + 1), so the end is a minute later. */
-    private fun stage(s: org.openstrap.protocol.history.SleepStage, sessionStart: Long, r: SleepResult) = SleepStage(
-        start = r.resolveTime(s.start, zone),
-        end = r.resolveTime(s.stop + 1, zone),
-        sessionStart = sessionStart,
-        stage = when (s.type) {
-            SleepStageType.AWAKE -> SleepStage.AWAKE
-            SleepStageType.DEEP -> SleepStage.DEEP
-            SleepStageType.REM -> SleepStage.REM
-            SleepStageType.LIGHT, SleepStageType.UNKNOWN -> SleepStage.LIGHT
-        },
+    private fun session(s: Sleep, day: LocalDate, nap: Boolean) = SleepSession(
+        s.start, s.end, DayKey.of(day), nap,
+        score = s.score, averageHeartRate = s.averageHeartRate,
+        deepMinutes = s.deepMinutes, lightMinutes = s.lightMinutes, remMinutes = s.remMinutes, awakeMinutes = s.awakeMinutes,
+        wakeCount = s.wakeCount,
     )
+
+    private fun stages(s: Sleep): List<SleepStage> = s.stages.map {
+        SleepStage(
+            start = it.start, end = it.end, sessionStart = s.start,
+            stage = when (it.kind) {
+                SleepStageKind.AWAKE -> SleepStage.AWAKE
+                SleepStageKind.DEEP -> SleepStage.DEEP
+                SleepStageKind.REM -> SleepStage.REM
+                SleepStageKind.LIGHT -> SleepStage.LIGHT
+            },
+        )
+    }
 
     /** The day a record's moment falls on in the phone's zone, the day its row is stored under. */
     private fun dayOf(epoch: Long) = DayKey.dayOf(epoch, zone)
@@ -371,7 +332,7 @@ internal class HistoryStore(
  * summary, HR stream and recovery HR by the workout's start (all keyed by its trackId), and the sport effect deleted
  * with it by its end.
  */
-internal fun withoutDeletedWorkouts(records: List<HistoryRecord>, deleted: Collection<DeletedWorkout>): List<HistoryRecord> {
+internal fun withoutDeletedWorkouts(records: List<StrapRecord>, deleted: Collection<DeletedWorkout>): List<StrapRecord> {
     if (deleted.isEmpty()) return records
     val starts = deleted.mapTo(HashSet()) { it.start }
     val effectEnds = deleted.mapNotNullTo(HashSet()) { it.effectEnd }

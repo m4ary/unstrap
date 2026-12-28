@@ -70,17 +70,24 @@ class CopyPunctuationTest {
 
     /**
      * Literals with an en or em dash that aren't text, by file (from `app/src/main/kotlin/org/openstrap/app`, or
-     * `protocol:` and the path from `protocol/src/main/kotlin/org/openstrap/protocol`) and exact text, each with why.
+     * `shared:` and the path from a [sharedRoots] folder) and exact text, each with why.
      * Empty: every range says "to". Keep it for a dash that is data, never for words.
      */
     private val dashAllowed = emptyMap<Pair<String, String>, String>()
 
     private val dashes = setOf('–', '—')
 
-    /** The protocol module's Kotlin, beside the app module. */
-    private val protocolRoot = File(SourceTree.module.parentFile, "protocol/src/main/kotlin/org/openstrap/protocol")
+    /**
+     * The Kotlin beside the app module that both phones use: the strap rules, the Helio, and every folder in `straps`, so
+     * a strap added later is read too. Each phone's own files with it (Kotlin Multiplatform).
+     */
+    private val sharedRoots: List<File> = SourceTree.module.parentFile.let { repo ->
+        val straps = File(repo, "straps").listFiles { f: File -> f.isDirectory }.orEmpty().sortedBy { it.name }
+        (listOf(File(repo, "core"), File(repo, "protocol")) + straps)
+            .flatMap { module -> listOf("commonMain", "jvmMain", "appleMain").map { File(module, "src/$it/kotlin/org/openstrap") } }
+    }
 
-    @Test fun `no string in the app or the protocol joins a range with a dash or uses an em dash`() {
+    @Test fun `no string in the app or the shared code joins a range with a dash or uses an em dash`() {
         val found = mutableListOf<String>()
         val used = mutableSetOf<Pair<String, String>>()
         fun scan(dir: File, prefix: String): Int {
@@ -96,7 +103,9 @@ class CopyPunctuationTest {
             return files.size
         }
         assertTrue("found no source under ${kotlinRoot.absolutePath}", scan(kotlinRoot, "") > 50)
-        assertTrue("found no source under ${protocolRoot.absolutePath}", scan(protocolRoot, "protocol:") > 10)
+        sharedRoots.groupBy { it.path.substringBefore("/src/") }.forEach { (module, roots) ->
+            assertTrue("found no source under $module", roots.sumOf { scan(it, "shared:") } > 0)
+        }
         // Every resource the user can read: strings, the widgets' provider XML and the picker previews.
         File(root, "res").walkTopDown().filter { it.isFile && it.extension == "xml" }.sortedBy { it.path }.forEach { f ->
             f.readLines().forEachIndexed { i, line ->

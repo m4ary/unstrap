@@ -1,5 +1,8 @@
 package org.openstrap.app.device
 
+import org.junit.Assert.assertFalse
+import org.openstrap.core.strap.LoginRefusedException
+import org.openstrap.core.strap.LinkException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -96,5 +99,10 @@ class SetupStepTest {
             val e = AuthException(status, "status $status")
             assertEquals("status $status", ConnectErrors.isFinal(e), PairingErrors.authFailure(e).keyRejected)
         }
+    }
+
+    @Test fun `a strap that turns the app down is not tried again, whichever strap it is`() {
+        assertTrue(ConnectErrors.isFinal(LoginRefusedException("no")))
+        assertFalse(ConnectErrors.isFinal(LinkException("dropped")))
     }
 }

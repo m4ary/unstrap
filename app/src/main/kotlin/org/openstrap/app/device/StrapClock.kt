@@ -3,6 +3,7 @@ package org.openstrap.app.device
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toKotlinTimeZone
 import org.openstrap.app.ble.GattClient
 import org.openstrap.app.ble.StrapUuids
 import org.openstrap.app.data.catching
@@ -11,7 +12,9 @@ import org.openstrap.protocol.services.Endpoints
 import org.openstrap.protocol.services.TimeSync
 import org.openstrap.protocol.toHex
 import org.openstrap.protocol.u8
-import java.time.ZonedDateTime
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.time.toKotlinInstant
 
 /**
  * The strap's clock, written when Zepp 10.10.5 writes it (codemap zepp-connected-traffic-10.10.5 §1.4): on connect
@@ -49,14 +52,15 @@ internal class StrapClock(
 
     /** The clock on connect, inside setup and without the DST hint (Zepp's T1). A failure drops the link, as in Zepp. */
     suspend fun setOnConnect(s: ChannelSession, client: GattClient) {
-        val now = ZonedDateTime.now()
+        val now = Instant.now().toKotlinInstant()
+        val zone = ZoneId.systemDefault().toKotlinTimeZone()
         val ok = catching {
             if (s.services.has(Endpoints.TIME)) {
-                val r = s.request(Endpoints.TIME, TimeSync.setRequest(now)) { it.u8(0) == SET_REPLY }
+                val r = s.request(Endpoints.TIME, TimeSync.setRequest(now, zone)) { it.u8(0) == SET_REPLY }
                 log("time set: ${r.toHex()}")
                 r.size >= 2 && r.u8(1) == SUCCESS
             } else {
-                client.write(StrapUuids.MAIN_SERVICE, StrapUuids.CURRENT_TIME, TimeSync.struct(now), withResponse = true)
+                client.write(StrapUuids.MAIN_SERVICE, StrapUuids.CURRENT_TIME, TimeSync.struct(now, zone), withResponse = true)
                 log("time set via 2A2B")
                 true
             }
@@ -73,19 +77,20 @@ internal class StrapClock(
         val why = reason.name.lowercase()
         try {
             if (link.activeSession !== s) return
-            val now = ZonedDateTime.now()
+            val now = Instant.now().toKotlinInstant()
+            val zone = ZoneId.systemDefault().toKotlinTimeZone()
             catching {
                 if (s.services.has(Endpoints.TIME)) {
-                    val r = s.request(Endpoints.TIME, TimeSync.setRequest(now)) { it.u8(0) == SET_REPLY }
+                    val r = s.request(Endpoints.TIME, TimeSync.setRequest(now, zone)) { it.u8(0) == SET_REPLY }
                     log("time set ($why): ${r.toHex()}")
                 } else {
-                    link.gatt?.write(StrapUuids.MAIN_SERVICE, StrapUuids.CURRENT_TIME, TimeSync.struct(now), withResponse = true)
+                    link.gatt?.write(StrapUuids.MAIN_SERVICE, StrapUuids.CURRENT_TIME, TimeSync.struct(now, zone), withResponse = true)
                     log("time set via 2A2B ($why)")
                 }
             }.onFailure { log("time sync ($why) failed: $it") }
             if ((timeProtocol ?: 0) >= 2) {
                 catching {
-                    val request = TimeSync.nextDstRequest(now)
+                    val request = TimeSync.nextDstRequest(now, zone)
                     val r = s.request(Endpoints.TIME, request) { it.isNotEmpty() && it.u8(0) == TimeSync.NEXT_DST + 1 }
                     log("next dst ${request.toHex()}: ${r.toHex()}")
                 }.onFailure { log("dst hint failed: $it") }

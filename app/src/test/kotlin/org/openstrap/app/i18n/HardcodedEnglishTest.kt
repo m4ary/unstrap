@@ -97,7 +97,6 @@ class HardcodedEnglishTest {
          * none), each with why. Prefer a narrower entry to a broad one.
          */
         val IGNORED = mapOf(
-            ("ble/BleScanner.kt" to "listOf") to "The names the official app accepts for the strap, matched in scans",
             ("ble/GattClient.kt" to "fail") to "Why a GATT call failed, for the diagnostics log. Callers show their own words",
             ("ble/GattClient.kt" to "failAny") to "Why the link failed, for the diagnostics log. Callers show their own words",
             ("data/DetailRoutes.kt" to "") to "Health Connect detail route ids, read back by the app, never shown",

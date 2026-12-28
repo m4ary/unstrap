@@ -19,11 +19,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openstrap.app.ble.GattClient
 import org.openstrap.app.ble.GattException
-import org.openstrap.app.ble.GattStrapLink
+import org.openstrap.app.ble.GattBluetoothLink
 import org.openstrap.app.data.catching
 import org.openstrap.app.data.settings.SettingsStore
+import org.openstrap.core.strap.Strap
+import org.openstrap.core.strap.StrapKind
 import org.openstrap.protocol.ChannelSession
 import org.openstrap.protocol.auth.AuthException
+import org.openstrap.protocol.helio.HelioStrap
 import org.openstrap.protocol.hexToBytes
 
 /** The current link, read only, for the parts of [StrapManager] that talk to the strap. Written by [ConnectionManager]. */
@@ -31,7 +34,12 @@ internal interface LiveLink {
     /** The channel session, from the GATT connect on, so during setup too. */
     val session: ChannelSession?
     val gatt: GattClient?
-    val link: GattStrapLink?
+
+    /** The strap at the other end, from the GATT connect on. */
+    val strap: Strap?
+
+    /** [strap] once connected. */
+    val activeStrap: Strap?
 
     /** [session] once connected. */
     val activeSession: ChannelSession?
@@ -49,17 +57,18 @@ internal class ConnectionManager(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit,
     private val hooks: Hooks,
+    private val kind: StrapKind = Straps.paired,
 ) : LiveLink {
     /** What the facade does at each stage of a connection. All run on the connect job, or on the lane. */
     interface Hooks {
         /** Reads what the app needs after auth. A failed step is logged and setup goes on. */
-        suspend fun setUp(client: GattClient, link: GattStrapLink, session: ChannelSession)
+        suspend fun setUp(client: GattClient, strap: Strap)
 
         /** The state to show once [setUp] is done. */
         fun connectedState(): ConnectionState.Connected
 
         /** Starts this connection's work. [job] is the connect job: listeners launched in it end with the connection. */
-        suspend fun onConnected(job: CoroutineScope, session: ChannelSession)
+        suspend fun onConnected(job: CoroutineScope, strap: Strap)
 
         /** The link ended, lost or by Disconnect. */
         fun onLinkEnded()
@@ -67,7 +76,7 @@ internal class ConnectionManager(
 
     /**
      * The one lane that changes the connection's fields ([connectJob], [reconnectJob], [wantConnected], [retries],
-     * [gatt], [session], [link]). The connect job runs on it too, so two connects can't interleave and leave a second
+     * [gatt], [strap]). The connect job runs on it too, so two connects can't interleave and leave a second
      * GATT client open (audit C5). Others only read those fields.
      */
     @Suppress("InjectDispatcher")
@@ -95,12 +104,15 @@ internal class ConnectionManager(
     @Volatile private var unusable = false
     @Volatile override var gatt: GattClient? = null
         private set
-    @Volatile override var session: ChannelSession? = null
-        private set
-    @Volatile override var link: GattStrapLink? = null
+    @Volatile override var strap: Strap? = null
         private set
 
-    override val activeSession: ChannelSession? get() = session?.takeIf { connection.value is ConnectionState.Connected }
+    override val activeStrap: Strap? get() = strap?.takeIf { connection.value is ConnectionState.Connected }
+
+    /** The Helio's own channel, for what isn't in the strap contract yet: alarms, buzzing, settings, workouts, firmware. */
+    override val session: ChannelSession? get() = (strap as? HelioStrap)?.session
+
+    override val activeSession: ChannelSession? get() = (activeStrap as? HelioStrap)?.session
 
     /**
      * The user opened the app: clear their Disconnect and connect if a strap is paired and nothing is connected or in
@@ -237,15 +249,13 @@ internal class ConnectionManager(
                 log("connected, services discovered, mtu=${client.mtu}")
                 watchDisconnect(client)
 
-                val l = GattStrapLink(client).also { link = it }
-                l.enableChannelNotifications()
-                val s = ChannelSession(l, log).also { session = it }
-                s.start(this)
+                val s = kind.strap(GattBluetoothLink(client), device.authKeyHex.hexToBytes(), log).also { strap = it }
+                s.open(this)
 
                 connection.value = ConnectionState.Authenticating
-                s.handshake(device.authKeyHex.hexToBytes())
+                s.logIn()
 
-                hooks.setUp(client, l, s)
+                hooks.setUp(client, s)
                 // setUp swallows step failures, so a link that dropped during it would otherwise show as Connected.
                 if (!client.connected.value) throw GattException("Link lost during setup")
                 connection.value = hooks.connectedState()
@@ -355,8 +365,8 @@ internal class ConnectionManager(
             // Ends this connection's listeners, and a setup still in progress, so it can't go on to report Connected.
             connectJob?.cancel()
             hooks.onLinkEnded()
-            session?.stop()
-            session = null
+            strap?.close()
+            strap = null
             gatt = null
             client.close()
             if (wantConnected) {
@@ -390,8 +400,8 @@ internal class ConnectionManager(
 
     /** On the lane. */
     private fun close() {
-        session?.stop()
-        session = null
+        strap?.close()
+        strap = null
         // Clear the field first, so watchDisconnect sees the drop as ours and doesn't reconnect.
         val g = gatt
         gatt = null

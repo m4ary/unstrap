@@ -140,10 +140,10 @@ No cloud for your health data, no analytics, no trackers. Weight is read from He
 The strap's protocol was worked out from the Zepp app by static analysis only, written up as specs in [`docs/protocol/`](docs/protocol), and every step checked on a real strap. The code is clean-room and uses no Gadgetbridge (AGPL) code. It was written with AI assistance.
 
 ```bash
-./gradlew :protocol:test :app:testDebugUnitTest :app:assembleDebug
+./gradlew :core:jvmTest :protocol:jvmTest :straps:heartrate:jvmTest :app:testDebugUnitTest :app:assembleDebug
 ```
 
-You need JDK 21 and the Android SDK. `protocol/` is pure Kotlin (auth, encryption, sync and parsers) with a simulated strap for tests. `app/` is the Android app in Jetpack Compose. The design rules are in [`docs/design/halo/`](docs/design/halo).
+You need JDK 21 and the Android SDK. `core/` is what the app asks of any strap. `protocol/` is the Helio Strap (auth, encryption, sync and parsers) with a simulated strap for tests, and `straps/` holds the others. All three run on Android and iPhone. To add a strap, read [adding-a-strap.md](docs/adding-a-strap.md). `app/` is the Android app in Jetpack Compose. The design rules are in [`docs/design/halo/`](docs/design/halo).
 
 To try it without a strap, build a demo copy that installs beside the real app and fill it with three weeks of sample data:
 
