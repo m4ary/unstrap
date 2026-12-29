@@ -1,0 +1,123 @@
+# The iPhone plan
+
+unstrap is an Android app. This page says how it gets to the iPhone, in which order, and what a pull request for that work needs. It adds to [CONTRIBUTING.md](../CONTRIBUTING.md), whose rules still hold.
+
+The goal is one app on two phones: the same scores and the same screens, from the same code. The same split lets people add other straps ([adding-a-strap.md](adding-a-strap.md)).
+
+Nothing here changes the app for Android users. Every pull request leaves the Android app working as before.
+
+## What is decided
+
+| Question | Answer |
+|---|---|
+| Shared code | Kotlin Multiplatform, in this repository. A fix to a score reaches both phones at once. |
+| Screens | Compose Multiplatform. The [Halo design](design/halo) is our own, so it looks the same on both phones. |
+| Only on iPhone | Swift, for the app's entry point, HealthKit and widgets. |
+| Oldest iOS | iOS 26, so an iPhone 11 or newer. |
+| Branch | iPhone work goes into `ios-develop`, not `main`. `main` is merged into it after every Android release. |
+| Branch names | `ios/<what it does>`, cut from `ios-develop`. |
+
+## Where things go
+
+| Folder | What it holds | What it may use |
+|---|---|---|
+| `core/` | Scores, models, the database, settings, repositories, and what the app asks of any strap | Nothing else of ours |
+| `protocol/` | The Helio Strap. It moves to `straps/helio/` later. | `core` |
+| `straps/<name>/` | Every other strap | `core` |
+| `ui/`, not there yet | Screens, view models, theme, words and fonts | `core` |
+| `app/` | What only Android has: services, notifications, Bluetooth, Health Connect, widgets | Everything |
+| `iphone/`, on its own branch for now | What only the iPhone has | Everything |
+
+`core` and `ui` never name a strap or a phone. Code in `app/` that uses the Helio's own types needs plain `core` types before it can move.
+
+## The steps
+
+| Step | What | State |
+|---|---|---|
+| 0 | Strap code shared, with login, live heart rate and history sync working from a Mac | Done ([#134](https://github.com/sayed0am/unstrap/pull/134)) |
+| 1 | Score models to `core` | Under way ([#135](https://github.com/sayed0am/unstrap/issues/135)) |
+| Test | A night with a real iPhone and a real strap | Next |
+| 2 | Database to `core` | Waits for the test |
+| 3 | Settings to `core` | Waits for the test |
+| 4 | Repositories to `core`, view models to `ui` | Waits for the test |
+| 5 | Screens, words and fonts to `ui` | Waits for the test |
+| 6 | The iPhone app itself | Test app on `ios/iphone-app`, please ask before working on it |
+
+Say in the issue which step you're taking before you start, so two people don't do the same one.
+
+### Why the test comes first
+
+iOS puts a waiting app to sleep and wakes it only for a few things, such as a message from the strap. The strap sends one about every six hours. The test shows whether that is enough for the night to arrive by itself.
+
+If it isn't, the app can still sync when it is opened, because the strap keeps its history. Either way the result can change steps 2 to 5, so they wait for it. Step 1 is useful whatever the result.
+
+The steps for the test are in [`iphone/README.md`](https://github.com/sayed0am/unstrap/blob/ios/iphone-app/iphone/README.md) on `ios/iphone-app`.
+
+## Step 1: score models
+
+Scores must come out exactly as before.
+
+- Move a few files per pull request, into `org.openstrap.core.scores`, with their tests in `commonTest`. They run on the JVM and on the iPhone simulator.
+- Don't change a formula, a limit or the database in the same pull request. If you find a mistake in a score, open an issue for it.
+- `java.time` becomes `kotlinx-datetime`. Test the days when the clocks change, and a time zone that isn't yours.
+- `Math.round` becomes `roundToInt` or `roundToLong`. Both round a half up, but `Math.round` gives 0 for NaN and the Kotlin ones throw, so check where a NaN could get in. Don't use `kotlin.math.round`, which rounds a half to the even number.
+- `Math.floorMod` becomes `mod`.
+- Day names and number formats that follow the phone's language stay in `app/` for now.
+- The last digits of `exp`, `ln` and `pow` can differ between the JVM and an iPhone. Compare those with a small tolerance, and the score people see exactly.
+- Leave `baseline-prof.txt` alone. It is recorded again before a release.
+
+## Step 2: database
+
+This is people's real history, and it can't be downloaded again.
+
+- Room stays, at the same version. The files in `app/schemas/` stay the same to the byte.
+- Every older version must still update to the current one, and backups made by older versions must still restore. The migration tests stay and pass.
+- `core` has no Android target today and Room will probably need one. Agree how in the issue before writing code.
+- It is tried on a real phone, over a copy of real data, before it is merged. The maintainer does that.
+
+## Step 3: settings
+
+- DataStore stays, with the same file and the same keys, so nobody has to set up the app or pair again.
+- On the iPhone the strap's key goes into the Keychain, never into the settings file.
+- The real phone check from step 2 applies here too.
+
+## Step 4: repositories and view models
+
+- What a phone has to do itself, such as notifications, location or the health store, goes behind a small interface in `core`. Each phone has its own version.
+- Move one area at a time, such as sleep, then activity.
+
+## Step 5: screens
+
+- The first pull request makes `ui/` with the theme and the fonts. The screens follow one package at a time.
+- The screenshot tests keep running on Android and their pictures don't change. A changed picture means the move changed the look.
+- Spanish and Simplified Chinese move together with English.
+- Words that Android reads outside the screens, such as in notifications and widgets, stay in `app/`.
+- The workout map is the only file that uses a map library made for Android. It comes last.
+
+## Step 6: the iPhone app
+
+The first version has pairing, sync, Today, Sleep, Recovery and Activity. Notifications, workouts and Apple Health come after that, widgets later.
+
+Some things will differ, because iOS doesn't allow them:
+
+- The strap can't buzz for calls or for other apps' notifications.
+- Anything that runs on a timer while the app is closed has to use a notification set ahead of time, or wait for the strap.
+
+## What each pull request needs
+
+- One step, or one part of it.
+- The checks in [CONTRIBUTING.md](../CONTRIBUTING.md#checks), and the shared code on the iPhone simulator, which needs a Mac with Xcode:
+
+```bash
+./gradlew :core:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test :straps:heartrate:iosSimulatorArm64Test
+```
+
+- A line on what you didn't check, such as a real phone or a real strap.
+- No keys, Bluetooth addresses, serial numbers or health data, in the code or in the pull request.
+
+## Not decided yet
+
+- When `ios-develop` goes into `main`.
+- How people will get the iPhone app.
+
+This page changes as the work goes on. If something in it looks wrong, say so in [#135](https://github.com/sayed0am/unstrap/issues/135).
