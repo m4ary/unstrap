@@ -49,13 +49,20 @@ Say in the issue which step you're taking before you start, so two people don't 
 
 iOS puts a waiting app to sleep and wakes it only for a few things, such as a message from the strap. The strap sends one about every six hours. The test shows whether that is enough for the night to arrive by itself.
 
-If it isn't, the app can still sync when it is opened, because the strap keeps its history. Either way the result can change steps 2 to 5, so they wait for it. Step 1 is useful whatever the result.
+If it isn't, the app can still sync when it is opened, because the strap keeps its history. Either way the result can change steps 2 to 5, so they wait for it. Step 1 is useful whatever the result, but only part of it can be done before the test, as the next section says.
 
 The steps for the test are in [`iphone/README.md`](https://github.com/sayed0am/unstrap/blob/ios/iphone-app/iphone/README.md) on `ios/iphone-app`.
 
 ## Step 1: score models
 
 Scores must come out exactly as before.
+
+Most of the main scores can't move yet. They use the database's row types (`Entities.kt`), which wait for the test with the rest of step 2, and many hold words shown on screen. Until then:
+
+- Move the small helpers: `DayKey`, `Days`, `Weeks`, `HeartRate`, `SportTypes`, `UsualSteps` and `ZoneCache`.
+- Take the words (`R.string`) out of the score files, still inside `app/`, with no change to what people see.
+
+For every move:
 
 - Move a few files per pull request, into `org.openstrap.core.scores`, with their tests in `commonTest`. They run on the JVM and on the iPhone simulator.
 - Don't change a formula, a limit or the database in the same pull request. If you find a mistake in a score, open an issue for it.
@@ -72,7 +79,8 @@ This is people's real history, and it can't be downloaded again.
 
 - Room stays, at the same version. The files in `app/schemas/` stay the same to the byte.
 - Every older version must still update to the current one, and backups made by older versions must still restore. The migration tests stay and pass.
-- `core` has no Android target today and Room will probably need one. Agree how in the issue before writing code.
+- The database goes inside `core`, not into a module of its own, so the scores keep using the same types. `core` gets an Android target for Room.
+- It comes in small pull requests, the row types first.
 - It is tried on a real phone, over a copy of real data, before it is merged. The maintainer does that.
 
 ## Step 3: settings
