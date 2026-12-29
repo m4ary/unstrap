@@ -1,6 +1,6 @@
 package org.openstrap.app.data.settings
 
-import org.openstrap.app.data.Stats
+import org.openstrap.core.scores.Stats
 
 /** Your daily targets. The defaults are the app's old fixed goals, and the strap's 300 for calories. */
 data class Goals(

@@ -22,6 +22,7 @@ import org.openstrap.app.ui.dashboard.SleepCopy
 import org.openstrap.app.ui.dashboard.colorOf
 import org.openstrap.app.ui.theme.MetricColors
 import org.openstrap.app.ui.theme.Space
+import org.openstrap.core.scores.Activity
 
 /**
  * Related metrics as list rows, each with the day's value and its word against your normal, opening its detail. With
@@ -80,7 +81,7 @@ private fun ActivityScoreRow(
         Score.ActiveMinutes -> ScoreRow(
             score, ActivityLime, a?.weekEquivalent?.toString(),
             a?.let {
-                org.openstrap.app.presentation.TabCopy.activeMinutes(it.weekEquivalent, org.openstrap.app.data.Activity.MVPA_WEEKLY_TARGET)
+                org.openstrap.app.presentation.TabCopy.activeMinutes(it.weekEquivalent, Activity.MVPA_WEEKLY_TARGET)
             } ?: NO_VALUE,
             divider, onOpen,
         )

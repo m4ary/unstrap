@@ -1,5 +1,6 @@
 package org.openstrap.app.data
 
+import org.openstrap.core.scores.Stats
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate

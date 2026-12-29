@@ -1,10 +1,9 @@
-package org.openstrap.app.data
-
+package org.openstrap.core.scores
 
 /**
  * Steps, distance and moderate-to-vigorous activity (docs/algorithms/evidence-review.md, "Energy and activity").
  * The cadence thresholds are established (CADENCE-Adults); everything about a chest- or arm-worn strap's step count
- * is not: no step or cadence validation exists for one. Pure Kotlin, like [Recovery].
+ * is not: no step or cadence validation exists for one. Pure Kotlin, with no phone types.
  */
 object Activity {
 
@@ -35,7 +34,9 @@ object Activity {
     ) {
         /** Moderate + 2·vigorous, against [MVPA_WEEKLY_TARGET] a week. */
         val equivalent get() = moderateMinutes + 2 * vigorousMinutes
-        operator fun plus(o: Mvpa) = Mvpa(moderateMinutes + o.moderateMinutes, vigorousMinutes + o.vigorousMinutes, fromHeartRate + o.fromHeartRate)
+        operator fun plus(o: Mvpa) = Mvpa(
+            moderateMinutes + o.moderateMinutes, vigorousMinutes + o.vigorousMinutes, fromHeartRate + o.fromHeartRate,
+        )
     }
 
     /**
@@ -55,7 +56,7 @@ object Activity {
             while (i < n) {
                 if (!qualifies(i)) { i++; continue }
                 var j = i
-                while (j + 1 < n && qualifies(j + 1) && minutes[j + 1].t - minutes[j].t == 60L) j++
+                while (j + 1 < n && qualifies(j + 1) && minutes[j + 1].t - minutes[j].t == MINUTE_S) j++
                 if (j - i + 1 >= minLength) for (k in i..j) each(k)
                 i = j + 1
             }
@@ -70,7 +71,7 @@ object Activity {
         }, HR_RUN_MINUTES) { k ->
             counted[k] = true
             fromHr++
-            if (minutes[k].hrr!! >= HR_VIGOROUS_HRR) vigorous++ else moderate++
+            if ((minutes[k].hrr ?: 0f) >= HR_VIGOROUS_HRR) vigorous++ else moderate++
         }
         return Mvpa(moderate, vigorous, fromHr)
     }
@@ -102,16 +103,10 @@ object Activity {
      * A daily step goal framed as "where most of the benefit is reached": mortality plateaued at 6,000-8,000 steps from
      * age 60 and 8,000-10,000 below (Paluch et al. 2022).
      */
-    fun defaultStepGoal(age: Int?): Int = if (age != null && age >= 60) 7_000 else 8_000
+    fun defaultStepGoal(age: Int?): Int = if (age != null && age >= OLDER_FROM) OLDER_STEP_GOAL else STEP_GOAL
 
-    data class Day(
-        val steps: Int,
-        val mvpa: Mvpa,
-        /** MVPA-equivalent minutes over the 7 days ending today. */
-        val weekEquivalent: Int,
-        val distanceMeters: Float?,
-        val stepGoal: Int,
-        /** Each day's MVPA, worked out the same way, for the [RecoveryEngine.ACTIVITY_DAYS] ending on the day. */
-        val byDay: Map<java.time.LocalDate, Mvpa> = emptyMap(),
-    )
+    private const val MINUTE_S = 60L
+    private const val OLDER_FROM = 60
+    private const val OLDER_STEP_GOAL = 7_000
+    private const val STEP_GOAL = 8_000
 }

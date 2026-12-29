@@ -86,7 +86,7 @@ internal object WorkoutDistance {
         val taken = taken(track.stepTotals, from, to)
         if (height == null || taken <= 0 || w.sportType !in org.openstrap.app.data.SportTypes.ON_FOOT) return null
         val minutes = (active(w, from, to) / SECONDS_PER_MINUTE).coerceAtLeast(1f)
-        return taken * org.openstrap.app.data.Activity.stepLength((taken / minutes).toInt(), height)
+        return taken * org.openstrap.core.scores.Activity.stepLength((taken / minutes).toInt(), height)
     }
 
     /**

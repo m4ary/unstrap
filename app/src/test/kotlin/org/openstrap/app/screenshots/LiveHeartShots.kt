@@ -6,7 +6,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Before
 import org.junit.Test
-import org.openstrap.app.data.HeartTrace
 import org.openstrap.app.data.Route
 import org.openstrap.app.data.WorkoutRecorder
 import org.openstrap.app.data.db.AppWorkoutRound
@@ -18,6 +17,7 @@ import org.openstrap.app.ui.components.FixedList
 import org.openstrap.app.ui.glow.live.GlowWorkoutLiveScreen
 import org.openstrap.app.ui.glow.live.LocalLiveClock
 import org.openstrap.app.ui.workout.ZoneSeconds
+import org.openstrap.core.scores.HeartTrace
 import org.robolectric.annotation.Config
 
 /**

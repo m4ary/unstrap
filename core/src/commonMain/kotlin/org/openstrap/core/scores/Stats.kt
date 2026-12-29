@@ -1,4 +1,6 @@
-package org.openstrap.app.data
+package org.openstrap.core.scores
+
+import kotlin.jvm.JvmName
 
 /** Order statistics the engines share, so a median is one median everywhere. */
 object Stats {

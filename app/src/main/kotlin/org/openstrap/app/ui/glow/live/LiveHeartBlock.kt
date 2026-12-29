@@ -135,7 +135,7 @@ private const val BAND_ALPHA = 0.07f
 private const val LIT_BAND_ALPHA = 0.16f
 
 /**
- * The workout's heart rate from [start] to now over the zone bands ([line]: ([org.openstrap.app.data.HeartTrace])),
+ * The workout's heart rate from [start] to now over the zone bands ([line]: ([org.openstrap.core.scores.HeartTrace])),
  * each part in its zone's colour, a white dot on the latest reading. With no [bpm] the line stops there with a grey
  * dot, the time since stays empty and no band is lit. [now] is read only as it draws, so a second without a reading
  * moves the line without composing anything again. [labels] puts Start and Now under it. Upright, the chart gives way

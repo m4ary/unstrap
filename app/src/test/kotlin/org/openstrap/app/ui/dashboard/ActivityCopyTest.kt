@@ -5,13 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.openstrap.app.data.Activity
 import org.openstrap.app.data.UsualSteps
 import java.time.LocalDate
 import java.util.Locale
 import org.openstrap.app.presentation.ActivityCopy
 import org.openstrap.app.presentation.DetailCopy
 import org.openstrap.app.presentation.Range
+import org.openstrap.core.scores.Activity
 
 /** The Activity details' words (spec 5.3, 6.1 and 7). */
 class ActivityCopyTest {

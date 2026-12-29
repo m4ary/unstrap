@@ -186,10 +186,6 @@
     <ID>LoopWithTooManyJumpStatements:StartWidgetModel.kt:StartLayout$for</ID>
     <ID>LoopWithTooManyJumpStatements:StepsWidgetModel.kt:StepsLayout$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutSuggestions.kt:WorkoutSuggestions$for</ID>
-    <ID>MagicNumber:Activity.kt:Activity$60</ID>
-    <ID>MagicNumber:Activity.kt:Activity$60L</ID>
-    <ID>MagicNumber:Activity.kt:Activity$7_000</ID>
-    <ID>MagicNumber:Activity.kt:Activity$8_000</ID>
     <ID>MagicNumber:ActivityCopy.kt:ActivityCopy$100</ID>
     <ID>MagicNumber:ActivityCopy.kt:ActivityCopy$23</ID>
     <ID>MagicNumber:ActivityCopy.kt:ActivityCopy$50</ID>
@@ -770,7 +766,6 @@
     <ID>MatchingDeclarationName:Pictures.kt:PictureSize</ID>
     <ID>MatchingDeclarationName:PullToSync.kt:PullSyncState</ID>
     <ID>MatchingDeclarationName:SummarySections.kt:SummaryHero</ID>
-    <ID>MaxLineLength:Activity.kt:Activity.Mvpa$operator fun plus</ID>
     <ID>MaxLineLength:ActivityDetail.kt:Score.ActiveMinutes.title</ID>
     <ID>MaxLineLength:ActivityDetail.kt:Score.HeartPoints.title</ID>
     <ID>MaxLineLength:ActivityDetail.kt:androidx.compose.foundation.layout</ID>
@@ -1507,7 +1502,6 @@
     <ID>UnnecessaryLaunchedEffect:LiveDistance.kt:LaunchedEffect</ID>
     <ID>UnnecessaryLaunchedEffect:LiveHeart.kt:LaunchedEffect</ID>
     <ID>UnnecessaryLaunchedEffect:WorkoutMap.kt:LaunchedEffect</ID>
-    <ID>UnsafeCallOnNullableType:Activity.kt:Activity$minutes[k].hrr!!</ID>
     <ID>UnsafeCallOnNullableType:ActivityDetail.kt:shown.first!!</ID>
     <ID>UnsafeCallOnNullableType:ChartSpec.kt:values[lastIndex]!!</ID>
     <ID>UnsafeCallOnNullableType:ComponentGalleryActivity.kt:GlowGrid.height(CardSize.Tall)!!</ID>

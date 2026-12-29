@@ -1,5 +1,6 @@
 package org.openstrap.app.data
 
+import org.openstrap.core.scores.Stats
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sqrt
