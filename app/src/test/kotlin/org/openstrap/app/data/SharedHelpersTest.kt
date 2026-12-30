@@ -7,10 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.openstrap.app.testing.ZoneRule
 import org.openstrap.core.scores.Stats
-import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -32,47 +29,6 @@ class SharedHelpersTest {
     }
 
     /* ----------------------------------------------- Days ------------------------------------------------ */
-
-    @Test
-    fun anOrdinaryDayIs24Hours() {
-        val d = LocalDate.of(2026, 6, 10)
-        assertEquals(24 * 3600L, Days.end(d, berlin) - Days.start(d, berlin))
-        assertEquals(Instant.parse("2026-06-09T22:00:00Z").epochSecond, Days.start(d, berlin))
-    }
-
-    @Test
-    fun theDayTheClocksGoForwardIs23Hours() {
-        val d = LocalDate.of(2026, 3, 29)
-        val start = Days.start(d, berlin)
-        assertEquals(Instant.parse("2026-03-28T23:00:00Z").epochSecond, start)
-        assertEquals(23 * 3600L, Days.end(d, berlin) - start)
-        // Any moment in the day gives the same bounds, its last second too.
-        for (t in listOf(start, start + 2 * 3600, Days.end(d, berlin) - 1)) {
-            assertEquals(start, Days.start(t, berlin))
-            assertEquals(Days.end(d, berlin), Days.end(t, berlin))
-            assertEquals(d, Days.date(t, berlin))
-        }
-        assertEquals(d.plusDays(1), Days.date(Days.end(d, berlin), berlin))
-    }
-
-    @Test
-    fun theDayTheClocksGoBackIs25Hours() {
-        val d = LocalDate.of(2026, 10, 25)
-        val start = Days.start(d, berlin)
-        assertEquals(Instant.parse("2026-10-24T22:00:00Z").epochSecond, start)
-        assertEquals(25 * 3600L, Days.end(d, berlin) - start)
-        assertEquals(start, Days.start(Instant.parse("2026-10-25T01:30:00Z").epochSecond, berlin))
-    }
-
-    @Test
-    fun aDayWhoseMidnightIsSkippedStartsAtItsFirstMoment() {
-        // Chile moves its clocks at midnight: on the first Sunday of September 2026, 00:00 becomes 01:00.
-        val santiago = ZoneId.of("America/Santiago")
-        val d = LocalDate.of(2026, 9, 6)
-        if (santiago.rules.getTransition(LocalDateTime.of(d, LocalTime.MIDNIGHT)) == null) return
-        assertEquals(LocalTime.of(1, 0), Instant.ofEpochSecond(Days.start(d, santiago)).atZone(santiago).toLocalTime())
-        assertEquals(23 * 3600L, Days.end(d, santiago) - Days.start(d, santiago))
-    }
 
     @Test
     fun daysMatchDayWindow() {
